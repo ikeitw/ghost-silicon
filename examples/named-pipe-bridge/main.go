@@ -1,6 +1,5 @@
 // examples/named-pipe-bridge/main.go
-// Demonstrates the IPC bridge: starts a JSON-RPC server over a named pipe
-// and handles a few profile requests using the mock adapter.
+// Demonstrates the named-pipe bridge by calling its JSON-RPC handlers in process.
 package main
 
 import (
@@ -29,7 +28,7 @@ func run() error {
 		return fmt.Errorf("logger: %w", err)
 	}
 
-	auditor := audit.New(log)
+	auditor := audit.New(os.Stderr)
 
 	// Load the default profile.
 	p := identity.Windows11DesktopTemplate()

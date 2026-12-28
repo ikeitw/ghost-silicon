@@ -13,8 +13,9 @@ import (
 
 func TestDefaultConfig_IsValid(t *testing.T) {
 	cfg := defaults.Config()
-	// Set required engine executable so validation passes.
-	cfg.Engine.Executable = `C:\renderer\chrome.exe`
+	if cfg.Engine.Executable != "" {
+		t.Fatal("expected the embedded renderer by default")
+	}
 
 	result := validation.Validate(cfg)
 	if !result.Valid() {
@@ -80,8 +81,12 @@ telemetry:
 `
 	basePath := filepath.Join(dir, "base.yaml")
 	overlayPath := filepath.Join(dir, "overlay.yaml")
-	os.WriteFile(basePath, []byte(base), 0o600)
-	os.WriteFile(overlayPath, []byte(overlay), 0o600)
+	if err := os.WriteFile(basePath, []byte(base), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(overlayPath, []byte(overlay), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg, err := loader.LoadMultiple(basePath, overlayPath)
 	if err != nil {
@@ -92,19 +97,18 @@ telemetry:
 	}
 }
 
-func TestValidation_MissingExecutable(t *testing.T) {
+func TestValidation_InvalidEngineTimeout(t *testing.T) {
 	cfg := defaults.Config()
-	cfg.Engine.Executable = ""
+	cfg.Engine.StartTimeout = 0
 
 	result := validation.Validate(cfg)
-	if result.Valid() {
-		t.Fatal("expected validation to fail for missing engine executable")
+	if len(result.Errors) != 1 || result.Errors[0].Field != "engine.start_timeout" {
+		t.Fatalf("expected only an engine.start_timeout error, got %v", result.Errors)
 	}
 }
 
 func TestValidation_InvalidLogLevel(t *testing.T) {
 	cfg := defaults.Config()
-	cfg.Engine.Executable = `C:\chrome.exe`
 	cfg.Telemetry.Level = "verbose"
 
 	result := validation.Validate(cfg)
@@ -115,7 +119,6 @@ func TestValidation_InvalidLogLevel(t *testing.T) {
 
 func TestValidation_NonLoopbackAPIAddr(t *testing.T) {
 	cfg := defaults.Config()
-	cfg.Engine.Executable = `C:\chrome.exe`
 	cfg.API.Enabled = true
 	cfg.API.Addr = "0.0.0.0:9223"
 

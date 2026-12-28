@@ -1,9 +1,14 @@
-# Claude Code local memory and settings
+# Local editor settings
+.idea/
 .claude/
-.claude/settings.local.json
 
-# Build output
-bin/
+# Build and test output
+/bin/
+/dist/
+/coverage.out
+/coverage.html
+/*.exe
+*.test
 
 # Logs
 *.log

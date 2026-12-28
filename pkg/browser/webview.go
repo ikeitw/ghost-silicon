@@ -235,9 +235,9 @@ func NewWebViewPanel(
 	p.wvHWND = wvHWND
 	wvStyle := win.GetWindowLong(wvHWND, win.GWL_STYLE)
 	win.SetWindowLong(wvHWND, win.GWL_STYLE, wvStyle&^win.WS_CAPTION|win.WS_CLIPCHILDREN)
+	p.subclassFrameless(wvHWND)
 	win.SetWindowPos(wvHWND, 0, 0, 0, 0, 0,
 		win.SWP_FRAMECHANGED|win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE)
-	p.subclassFrameless(wvHWND)
 	dwmapi := syscall.NewLazyDLL("dwmapi.dll")
 	ncPolicy := uint32(2)
 	dwmapi.NewProc("DwmSetWindowAttribute").Call(

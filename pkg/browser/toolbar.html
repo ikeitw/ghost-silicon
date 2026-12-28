@@ -13,7 +13,7 @@ svg{width:17px;height:17px;flex:none;pointer-events:none}
 #tabs-row,#nav-row,#tablist,.tab,#wm-btns{display:flex;align-items:center}
 #tabs-row{height:38px;gap:4px;padding-left:8px}
 #tablist{gap:3px;align-self:end;min-width:0;overflow:auto hidden;scrollbar-width:none;touch-action:none}
-.tab{gap:7px;flex:0 1 196px;min-width:96px;height:32px;padding:0 5px 0 11px;background:transparent;color:var(--muted);border-radius:10px 10px 0 0;font-size:12px;cursor:pointer;transition:background .14s,color .14s}
+.tab{gap:7px;width:196px;flex:0 1 196px;min-width:96px;height:32px;padding:0 5px 0 11px;background:transparent;color:var(--muted);border-radius:10px 10px 0 0;font-size:12px;cursor:pointer;transition:background .14s,color .14s}
 .tab:hover{background:#ffffff0b}
 .tab.active{background:var(--panel);color:white;box-shadow:inset 0 2px var(--mint)}
 .tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
@@ -44,9 +44,9 @@ svg{width:17px;height:17px;flex:none;pointer-events:none}
   <div id="tablist" role="tablist" aria-label="Browser tabs"></div>
   <button id="new-tab" title="New Tab (Ctrl+T)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
   <div id="wm-btns">
-    <button class="wm-btn" id="min" title="Minimise">&#8212;</button>
-    <button class="wm-btn" id="max" title="Maximise/Restore">&#9633;</button>
-    <button class="wm-btn" id="cls" title="Close">&#10005;</button>
+    <button class="wm-btn" id="min" title="Minimise"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button class="wm-btn" id="max" title="Maximise/Restore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14v14H5z"/></svg></button>
+    <button class="wm-btn" id="cls" title="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
   </div>
 </div>
 <div id="nav-row">
@@ -168,7 +168,7 @@ list.addEventListener('wheel',e=>{
 /* ── Window controls ────────────────────────────────────────── */
 function _updateMaxBtn(){
   var b=document.getElementById('max');if(!b)return;
-  try{__tbIsMaximized().then(function(m){b.innerHTML=m?'&#10064;':'&#9633;';b.title=m?'Restore':'Maximise';});}catch(_){}
+  try{__tbIsMaximized().then(function(m){b.querySelector('path').setAttribute('d',m?'M5 8h11v11H5z M8 8V5h11v11h-3':'M5 5h14v14H5z');b.title=m?'Restore':'Maximise';});}catch(_){}
 }
 _updateMaxBtn();window.addEventListener('resize',_updateMaxBtn);
 document.getElementById('tabs-row').addEventListener('mousedown',function(e){

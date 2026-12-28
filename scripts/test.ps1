@@ -27,7 +27,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if ($Cover) {
-    go tool cover -html=coverage.out -o coverage.html
+    go tool cover "-html=coverage.out" -o coverage.html
     if ($LASTEXITCODE -ne 0) { throw "Coverage generation failed." }
     Write-Host "Coverage report: coverage.html" -ForegroundColor Green
 }

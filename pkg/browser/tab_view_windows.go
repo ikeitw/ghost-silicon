@@ -56,7 +56,12 @@ func wrapView(host webview2.WebView, c *edge.Chromium, child win.HWND) *browserV
 
 func (p *WebViewPanel) newPage() (*browserView, error) {
 	class, _ := syscall.UTF16PtrFromString("STATIC")
-	hwnd := win.CreateWindowEx(0, class, nil, win.WS_CHILD|win.WS_CLIPCHILDREN|win.WS_CLIPSIBLINGS, 0, 0, 1, 1, p.wvHWND, 0, 0, nil)
+	// Background pages need a real viewport for their first layout, too.
+	var r win.RECT
+	win.GetClientRect(p.wvHWND, &r)
+	top := int32(p.toolbarHeight())
+	hwnd := win.CreateWindowEx(0, class, nil, win.WS_CHILD|win.WS_CLIPCHILDREN|win.WS_CLIPSIBLINGS,
+		0, top, max(1, r.Right), max(1, r.Bottom-top), p.wvHWND, 0, 0, nil)
 	if hwnd == 0 {
 		return nil, fmt.Errorf("cannot create tab window")
 	}
@@ -68,6 +73,7 @@ func (p *WebViewPanel) newPage() (*browserView, error) {
 		return nil, fmt.Errorf("cannot embed WebView2 in tab")
 	}
 	v := wrapView(p.toolbarWv.WebView, c, hwnd)
+	c.Resize()
 	if settings, err := c.GetSettings(); err == nil && settings != nil {
 		_ = settings.PutAreDefaultContextMenusEnabled(false)
 		_ = settings.PutAreDevToolsEnabled(false)
@@ -156,10 +162,12 @@ func (v *browserView) Destroy() {
 	_ = v.engine.Hide()
 	// The pinned wrapper exposes the controller but not its Close method.
 	ctrl := v.engine.GetController()
-	table := reflect.ValueOf(ctrl).Elem().FieldByName("vtbl").Elem()
-	closeFn := table.FieldByName("Close")
-	if closeFn.Kind() == reflect.Uintptr && closeFn.Uint() != 0 {
-		syscall.SyscallN(uintptr(closeFn.Uint()), uintptr(unsafe.Pointer(ctrl)))
+	table := reflect.ValueOf(ctrl).Elem().FieldByName("vtbl")
+	if table.Kind() == reflect.Pointer && !table.IsNil() && table.Elem().Kind() == reflect.Struct {
+		closeFn := table.Elem().FieldByName("Close")
+		if closeFn.Kind() == reflect.Uintptr && closeFn.Uint() != 0 {
+			syscall.SyscallN(uintptr(closeFn.Uint()), uintptr(unsafe.Pointer(ctrl)))
+		}
 	}
 	win.DestroyWindow(v.child)
 }

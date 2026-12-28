@@ -122,6 +122,8 @@ window._tbRender=function(state,focus){
   const active=state.tabs.find(tab=>tab.id===state.current);
   if(!active)return;
   current=active.id;
+  const orderChanged=state.tabs.length!==list.children.length ||
+    state.tabs.some((tab,i)=>list.children[i]!==nodes.get(tab.id));
   const ids=new Set(state.tabs.map(tab=>tab.id));
   for(const [id,el] of nodes){
     if(!ids.has(id)){el.remove();nodes.delete(id);}
@@ -152,7 +154,7 @@ window._tbRender=function(state,focus){
     if(!editing)displayURL();
     _bmUpdate();
   }
-  if(previous!==current||focus)revealActive();
+  if(previous!==current||focus||orderChanged)revealActive();
   if(focus)focusAddress();
 };
 addr.addEventListener('input',()=>{editing=true;});

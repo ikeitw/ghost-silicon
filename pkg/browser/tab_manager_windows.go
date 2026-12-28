@@ -19,7 +19,7 @@ var toolbarHTML string
 // from its event handler before opening a page, then drain commands in order.
 func (p *WebViewPanel) queueCommand(action string, id int, value string) {
 	p.mainWindow.Synchronize(func() {
-		if p.shuttingDown {
+		if p.shuttingDown || p.closePending {
 			return
 		}
 		p.pending = append(p.pending, func() { p.command(action, id, value) })
@@ -27,13 +27,21 @@ func (p *WebViewPanel) queueCommand(action string, id int, value string) {
 			return
 		}
 		p.busy = true
-		defer func() { p.busy = false }()
-		for len(p.pending) > 0 && !p.shuttingDown {
+		defer p.finishCommands()
+		for len(p.pending) > 0 && !p.shuttingDown && !p.closePending {
 			next := p.pending[0]
+			p.pending[0] = nil
 			p.pending = p.pending[1:]
 			next()
 		}
 	})
+}
+
+func (p *WebViewPanel) finishCommands() {
+	p.busy = false
+	if p.closePending {
+		win.PostMessage(p.wvHWND, win.WM_CLOSE, 0, 0)
+	}
 }
 
 func (p *WebViewPanel) command(action string, id int, value string) {
@@ -41,6 +49,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		id = p.tabs.Current
 	}
 	var err error
+	focusAddress := false
 	switch action {
 	case "background":
 		raw := tabURL(value)
@@ -57,8 +66,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		p.pages[p.tabs.Current] = page
 		p.tabs.Current = previous
 		_ = page.engine.Hide()
-		page.Navigate(raw)
-		p.renderTabs(false)
+		p.navigatePageOn(page, raw)
 	case "new", "open":
 		raw := defaultHomeURL
 		if action == "open" {
@@ -69,7 +77,8 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		}
 		previous := p.tabs.Current
 		p.tabs.open(raw)
-		err = p.activateTab(p.tabs.Current, raw == defaultHomeURL)
+		focusAddress = raw == defaultHomeURL
+		err = p.activateTab(p.tabs.Current, focusAddress)
 		if err != nil {
 			p.tabs.remove(p.tabs.Current)
 			p.tabs.Current = previous
@@ -100,7 +109,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 			return
 		}
 		if len(p.tabs.Tabs) == 1 {
-			win.PostMessage(p.wvHWND, win.WM_CLOSE, 0, 0)
+			p.closePending = true
 			return
 		}
 		if p.tabs.Current == id {
@@ -116,12 +125,10 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 				delete(p.pages, id)
 				page.Destroy()
 			}
-			p.renderTabs(false)
 		}
 	case "move":
 		if to, e := strconv.Atoi(value); e == nil {
 			p.tabs.move(id, to)
-			p.renderTabs(false)
 		}
 	case "navigate":
 		raw := tabURL(value)
@@ -130,8 +137,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 			return
 		}
 		p.tabs.update(id, raw, "")
-		p.navigatePage(raw)
-		p.renderTabs(false)
+		p.navigatePageOn(p.wv, raw)
 		p.wv.engine.Focus()
 	case "address":
 		p.toolbarWv.engine.Focus()
@@ -148,6 +154,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		p.renderTabs(false)
 		return
 	}
+	p.renderTabs(focusAddress)
 	p.scheduleSave()
 }
 
@@ -178,7 +185,7 @@ func (p *WebViewPanel) activateTab(id int, focusAddress bool) error {
 	p.wv = page
 	p.layout()
 	if fresh {
-		p.navigatePage(p.tabs.Tabs[i].URL)
+		p.navigatePageOn(page, p.tabs.Tabs[i].URL)
 	}
 	win.ShowWindow(page.child, win.SW_SHOWNA)
 	_ = page.engine.Show()
@@ -187,15 +194,14 @@ func (p *WebViewPanel) activateTab(id int, focusAddress bool) error {
 	} else {
 		page.engine.Focus()
 	}
-	p.renderTabs(focusAddress)
 	return nil
 }
 
-func (p *WebViewPanel) navigatePage(raw string) {
+func (p *WebViewPanel) navigatePageOn(page *browserView, raw string) {
 	if strings.HasPrefix(raw, "ghost://") {
 		raw = "data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(p.ghostPageHTML(raw)))
 	}
-	p.wv.Navigate(raw)
+	page.Navigate(raw)
 }
 
 func (p *WebViewPanel) pageChanged(page *browserView, raw, title string) {

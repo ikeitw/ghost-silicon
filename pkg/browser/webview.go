@@ -83,6 +83,7 @@ type WebViewPanel struct {
 	pages           map[int]*browserView
 	pending         []func()
 	busy            bool
+	closePending    bool
 	shuttingDown    bool
 	saver           *time.Timer
 	devToolsHWND    win.HWND // non-zero once DevTools is reparented into wvHWND
@@ -151,7 +152,7 @@ type profileListItem struct {
 	Active  bool   `json:"active"`
 }
 
-// NewWebViewPanel creates the content window and its child toolbar.
+// NewWebViewPanel creates the toolbar host and the initially selected page.
 func NewWebViewPanel(
 	mw *walk.MainWindow,
 	br *bridge.Bridge,
@@ -334,6 +335,8 @@ func NewWebViewPanel(
 		data, _ := json.Marshal(dlMgr.All())
 		mw.Synchronize(func() { p.Eval("window._dlPush?.(" + string(data) + ")") })
 	}
+	p.busy = true
+	defer p.finishCommands()
 	err := p.activateTab(p.tabs.Current, false)
 	if err != nil {
 		host.Destroy()
@@ -1527,6 +1530,13 @@ func (p *WebViewPanel) subclassFrameless(hwnd win.HWND) {
 
 	cb := syscall.NewCallback(func(h, msg, wp, lp uintptr) uintptr {
 		switch msg {
+		case win.WM_CLOSE:
+			// Embed pumps messages until the new controller is ready. Destroying
+			// its parent inside that loop leaves a half-created controller.
+			if p.busy {
+				p.closePending = true
+				return 0
+			}
 		case wmNcCalcSize:
 			if wp != 0 {
 				return 0

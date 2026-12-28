@@ -51,37 +51,32 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 	var err error
 	focusAddress := false
 	switch action {
-	case "background":
-		raw := tabURL(value)
-		if raw == "" {
-			return
-		}
-		page, openErr := p.newPage()
-		if openErr != nil {
-			p.log.Warn("open background tab", "error", openErr.Error())
-			return
-		}
-		previous := p.tabs.Current
-		p.tabs.open(raw)
-		p.pages[p.tabs.Current] = page
-		p.tabs.Current = previous
-		_ = page.engine.Hide()
-		p.navigatePageOn(page, raw)
-	case "new", "open":
+	case "new", "open", "background":
 		raw := defaultHomeURL
-		if action == "open" {
+		if action != "new" {
 			raw = tabURL(value)
 			if raw == "" {
 				return
 			}
 		}
+		// The message loop can deliver updates from the current page inside
+		// newPage. Only publish the new tab once its controller is ready.
+		var page *browserView
+		page, err = p.newPage()
+		if err != nil {
+			break
+		}
 		previous := p.tabs.Current
 		p.tabs.open(raw)
-		focusAddress = raw == defaultHomeURL
-		err = p.activateTab(p.tabs.Current, focusAddress)
-		if err != nil {
-			p.tabs.remove(p.tabs.Current)
+		p.pages[p.tabs.Current] = page
+		if action == "background" {
 			p.tabs.Current = previous
+			_ = page.engine.Hide()
+		}
+		p.navigatePageOn(page, raw)
+		if action != "background" {
+			focusAddress = raw == defaultHomeURL
+			p.showPage(page, focusAddress)
 		}
 	case "next", "previous", "number":
 		n := len(p.tabs.Tabs)
@@ -100,9 +95,9 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 				return
 			}
 		}
-		err = p.activateTab(p.tabs.Tabs[i].ID, false)
+		err = p.activateTab(p.tabs.Tabs[i].ID)
 	case "select":
-		err = p.activateTab(id, false)
+		err = p.activateTab(id)
 	case "close":
 		i := p.tabs.index(id)
 		if i < 0 {
@@ -117,7 +112,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 			if next == len(p.tabs.Tabs) {
 				next = i - 1
 			}
-			err = p.activateTab(p.tabs.Tabs[next].ID, false)
+			err = p.activateTab(p.tabs.Tabs[next].ID)
 		}
 		if err == nil {
 			p.tabs.remove(id)
@@ -167,21 +162,27 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 	p.scheduleSave()
 }
 
-func (p *WebViewPanel) activateTab(id int, focusAddress bool) error {
+func (p *WebViewPanel) activateTab(id int) error {
 	i := p.tabs.index(id)
 	if i < 0 {
 		return nil
 	}
 	page := p.pages[id]
-	fresh := page == nil
-	if fresh {
+	if page == nil {
 		var err error
 		page, err = p.newPage()
 		if err != nil {
 			return err
 		}
 		p.pages[id] = page
+		p.navigatePageOn(page, p.tabs.Tabs[i].URL)
 	}
+	p.tabs.Current = id
+	p.showPage(page, false)
+	return nil
+}
+
+func (p *WebViewPanel) showPage(page *browserView, focusAddress bool) {
 	if p.wv != nil && p.wv != page {
 		if p.devToolsHWND != 0 {
 			win.PostMessage(p.devToolsHWND, win.WM_CLOSE, 0, 0)
@@ -190,12 +191,8 @@ func (p *WebViewPanel) activateTab(id int, focusAddress bool) error {
 		_ = p.wv.engine.Hide()
 		win.ShowWindow(p.wv.child, win.SW_HIDE)
 	}
-	p.tabs.Current = id
 	p.wv = page
 	p.layout()
-	if fresh {
-		p.navigatePageOn(page, p.tabs.Tabs[i].URL)
-	}
 	win.ShowWindow(page.child, win.SW_SHOWNA)
 	_ = page.engine.Show()
 	if focusAddress {
@@ -203,7 +200,6 @@ func (p *WebViewPanel) activateTab(id int, focusAddress bool) error {
 	} else {
 		page.engine.Focus()
 	}
-	return nil
 }
 
 func (p *WebViewPanel) navigatePageOn(page *browserView, raw string) {

@@ -333,7 +333,7 @@ func NewWebViewPanel(
 	}
 	p.busy = true
 	defer p.finishCommands()
-	err := p.activateTab(p.tabs.Current, false)
+	err := p.activateTab(p.tabs.Current)
 	if err != nil {
 		host.Destroy()
 		return nil, err
@@ -1189,7 +1189,11 @@ func (p *WebViewPanel) setupContentView(wv *browserView) {
 	})
 	wv.Bind("__ghostGetBlockedCount", func() int64 { return p.blocker.BlockedCount() })
 	wv.Bind("__ghostOpenDevTools", func() {
-		p.mainWindow.Synchronize(func() { p.EmbedDevToolsToggle() })
+		p.mainWindow.Synchronize(func() {
+			if p.wv == wv && !wv.closed {
+				p.EmbedDevToolsToggle()
+			}
+		})
 	})
 	wv.Bind("__ghostGetPrivacyData", func() string {
 		cfg := p.buildConfig()

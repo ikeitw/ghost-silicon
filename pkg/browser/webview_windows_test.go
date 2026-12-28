@@ -24,6 +24,31 @@ func TestExtractChromium(t *testing.T) {
 	}
 }
 
+func TestTabBindingDispatch(t *testing.T) {
+	var calls int
+	view := &browserView{handlers: map[string]reflect.Value{
+		"select": reflect.ValueOf(func(id int) {
+			calls++
+			if id != 3 {
+				t.Errorf("selected tab %d", id)
+			}
+		}),
+	}}
+	for _, invalid := range []string{
+		"{", `{"name":"unregistered"}`, `{"name":"select"}`,
+		`{"name":"select","args":["bad"]}`, `{"name":"select","args":[3,4]}`,
+	} {
+		view.receive(invalid)
+	}
+	const message = `{"name":"select","args":[3]}`
+	view.receive(message)
+	view.closed = true
+	view.receive(message)
+	if calls != 1 {
+		t.Fatalf("dispatched %d times, want one valid message before close", calls)
+	}
+}
+
 func TestWebViewBindings(t *testing.T) {
 	// Detect changes to the private fields used by callWebViewMethod without
 	// creating a window or calling COM on the test thread.

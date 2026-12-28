@@ -1,6 +1,6 @@
 # Makefile
 # Ghost-Silicon build system.
-# Targets work on both Windows (via Git Bash / MSYS2) and Linux/macOS.
+# Use a POSIX shell. Cross-compilation targets Windows amd64.
 
 BINARY        = ghost-silicon
 CMD_DIR       = ./cmd/ghost-silicon
@@ -10,21 +10,20 @@ VERSION      ?= 0.1.0
 COMMIT       ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_TIME   ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)
 
-LDFLAGS = -X ghost-silicon/pkg/version.CommitHash=$(COMMIT) \
+LDFLAGS = -X ghost-silicon/pkg/version.Version=$(VERSION) \
+          -X ghost-silicon/pkg/version.CommitHash=$(COMMIT) \
           -X ghost-silicon/pkg/version.BuildTime=$(BUILD_TIME) \
           -s -w
 
 # ── Primary targets ────────────────────────────────────────────────────────────
 
-.PHONY: all build test lint clean install-tools
+.PHONY: all build build-windows test test-verbose test-cover test-race lint fmt tidy clean
+.PHONY: tools dist install-tools version help
 
 all: build
 
-## build: Compile ghost-silicon for the current platform
-build:
-	@mkdir -p $(OUT_DIR)
-	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(OUT_DIR)/$(BINARY) $(CMD_DIR)
-	@echo "→ $(OUT_DIR)/$(BINARY)"
+## build: Compile the Windows browser
+build: build-windows
 
 ## build-windows: Cross-compile for Windows amd64
 build-windows:
@@ -71,47 +70,26 @@ clean:
 
 # ── Tool targets ───────────────────────────────────────────────────────────────
 
-## profile-inspector: Build the profile inspector tool
-profile-inspector:
-	@mkdir -p $(OUT_DIR)
-	CGO_ENABLED=0 go build -o $(OUT_DIR)/profile-inspector ./tools/profile-inspector
-	@echo "→ $(OUT_DIR)/profile-inspector"
+TOOLS = profile-inspector network-debugger sandbox-checker windows-env-checker renderer-mock
+.PHONY: $(TOOLS)
 
-## sandbox-checker: Build the sandbox checker tool
-sandbox-checker:
-	@mkdir -p $(OUT_DIR)
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-		go build -o $(OUT_DIR)/sandbox-checker.exe ./tools/sandbox-checker
-	@echo "→ $(OUT_DIR)/sandbox-checker.exe"
+## tools: Build all developer tools for Windows amd64
+tools: $(TOOLS)
 
-## network-debugger: Build the network debugger tool
-network-debugger:
+$(TOOLS):
 	@mkdir -p $(OUT_DIR)
-	CGO_ENABLED=0 go build -o $(OUT_DIR)/network-debugger ./tools/network-debugger
-	@echo "→ $(OUT_DIR)/network-debugger"
-
-## windows-env-checker: Build the Windows environment checker
-windows-env-checker:
-	@mkdir -p $(OUT_DIR)
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-		go build -o $(OUT_DIR)/windows-env-checker.exe ./tools/windows-env-checker
-	@echo "→ $(OUT_DIR)/windows-env-checker.exe"
-
-## tools: Build all developer tools
-tools: profile-inspector network-debugger sandbox-checker windows-env-checker
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o $(OUT_DIR)/$@.exe ./tools/$@
 
 # ── Distribution ───────────────────────────────────────────────────────────────
+
+ARCHIVE = $(DIST_DIR)/ghost-silicon-v$(VERSION)-windows-amd64.zip
 
 ## dist: Package a Windows release zip
 dist: build-windows
 	@mkdir -p $(DIST_DIR)
-	zip -j $(DIST_DIR)/ghost-silicon-v$(VERSION)-windows-amd64.zip \
-		$(OUT_DIR)/$(BINARY).exe \
-		configs/ghost-silicon.yaml \
-		configs/network-policy.yaml \
-		configs/sandbox-policy.yaml \
-		README.md
-	@echo "→ $(DIST_DIR)/ghost-silicon-v$(VERSION)-windows-amd64.zip"
+	zip -j "$(ARCHIVE)" $(OUT_DIR)/$(BINARY).exe
+	zip -r "$(ARCHIVE)" configs profiles README.md
+	@echo "→ $(ARCHIVE)"
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 

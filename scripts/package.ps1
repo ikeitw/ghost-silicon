@@ -11,8 +11,10 @@ $ErrorActionPreference = "Stop"
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-# Build first
-.\scripts\build.ps1 -OutDir "bin" -Version $Version
+# Keep the release build separate from the local development executable.
+$buildDir = Join-Path $OutDir "windows-amd64"
+& "$PSScriptRoot\build.ps1" -OutDir $buildDir -Version $Version
+if ($LASTEXITCODE -ne 0) { throw "Release build failed." }
 
 $ZipName = "ghost-silicon-v$Version-windows-amd64.zip"
 $ZipPath = Join-Path $OutDir $ZipName
@@ -20,7 +22,7 @@ $ZipPath = Join-Path $OutDir $ZipName
 Write-Host "Packaging $ZipName..." -ForegroundColor Cyan
 
 Compress-Archive -Force -Path @(
-    "bin\ghost-silicon.exe",
+    (Join-Path $buildDir "ghost-silicon.exe"),
     "configs\",
     "profiles\",
     "README.md"

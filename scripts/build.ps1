@@ -14,8 +14,9 @@ if ($CommitHash -eq "") {
     try { $CommitHash = (git rev-parse --short HEAD 2>$null) } catch { $CommitHash = "unknown" }
 }
 
-$BuildTime = (Get-Date -Format "yyyy-MM-ddTHH:mm:ssZ")
-$LdFlags = "-X ghost-silicon/pkg/version.CommitHash=$CommitHash " +
+$BuildTime = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+$LdFlags = "-X ghost-silicon/pkg/version.Version=$Version " +
+           "-X ghost-silicon/pkg/version.CommitHash=$CommitHash " +
            "-X ghost-silicon/pkg/version.BuildTime=$BuildTime " +
            "-s -w"
 
@@ -25,7 +26,7 @@ Write-Host "Building ghost-silicon v$Version ($CommitHash) for windows/amd64..."
 
 $env:GOOS   = "windows"
 $env:GOARCH = "amd64"
-$env:CGO_ENABLED = "1"
+$env:CGO_ENABLED = "0"
 
 go build -ldflags $LdFlags -o "$OutDir\ghost-silicon.exe" .\cmd\ghost-silicon
 

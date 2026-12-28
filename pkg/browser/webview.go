@@ -48,9 +48,14 @@ func extractChromium(wv webview2.WebView) *edge.Chromium {
 	return (*edge.Chromium)(c.UnsafePointer())
 }
 
-// go-webview2 exposes no OpenDevToolsWindow wrapper. Look up the COM
-// method by name in its vtable and call it on the WebView2 thread.
 func openDevToolsWindow(c *edge.Chromium) {
+	callWebViewMethod(c, "OpenDevToolsWindow")
+}
+
+// The pinned wrapper omits these no-argument methods. Use native navigation
+// even on internal data URLs and pages that block JS navigation. Only pass
+// method names with the matching signature from the UI thread.
+func callWebViewMethod(c *edge.Chromium, method string) {
 	if c == nil {
 		return
 	}
@@ -62,7 +67,7 @@ func openDevToolsWindow(c *edge.Chromium) {
 	if vtbl.Kind() != reflect.Pointer || vtbl.IsNil() || vtbl.Elem().Kind() != reflect.Struct {
 		return
 	}
-	fn := vtbl.Elem().FieldByName("OpenDevToolsWindow")
+	fn := vtbl.Elem().FieldByName(method)
 	if fn.Kind() == reflect.Uintptr && fn.Uint() != 0 {
 		syscall.SyscallN(uintptr(fn.Uint()), uintptr(wv.UnsafePointer()))
 	}
@@ -290,15 +295,6 @@ func NewWebViewPanel(
 		win.ReleaseCapture()
 		win.PostMessage(wvHWND, win.WM_NCLBUTTONDOWN, uintptr(ht), lp)
 	})
-	p.toolbarWv.Bind("__tbBack", func() {
-		p.mainWindow.Synchronize(func() { p.wv.Eval("history.back()") })
-	})
-	p.toolbarWv.Bind("__tbFwd", func() {
-		p.mainWindow.Synchronize(func() { p.wv.Eval("history.forward()") })
-	})
-	p.toolbarWv.Bind("__tbReload", func() {
-		p.mainWindow.Synchronize(func() { p.wv.Eval("location.reload()") })
-	})
 	p.toolbarWv.Bind("__tbAddBookmark", func(url, title string) {
 		_, _ = p.bookmarks.Add(url, title)
 	})
@@ -355,25 +351,25 @@ func (p *WebViewPanel) Navigate(raw string) {
 
 func (p *WebViewPanel) Reload() {
 	if p.wv != nil {
-		p.wv.Eval(`window.location.reload()`)
+		callWebViewMethod(p.wv.engine, "Reload")
 	}
 }
 
 func (p *WebViewPanel) Stop() {
 	if p.wv != nil {
-		p.wv.Eval(`window.stop()`)
+		callWebViewMethod(p.wv.engine, "Stop")
 	}
 }
 
 func (p *WebViewPanel) GoBack() {
 	if p.wv != nil {
-		p.wv.Eval(`window.history.back()`)
+		callWebViewMethod(p.wv.engine, "GoBack")
 	}
 }
 
 func (p *WebViewPanel) GoForward() {
 	if p.wv != nil {
-		p.wv.Eval(`window.history.forward()`)
+		callWebViewMethod(p.wv.engine, "GoForward")
 	}
 }
 
@@ -604,15 +600,14 @@ func (p *WebViewPanel) injectResizeEdgesOn(wv webview2.WebView) {
 	wv.Init(`(function(){
 'use strict';
 try{if(window!==window.top)return;}catch(e){return;}
-var HT={l:10,r:11,t:12,tl:13,tr:14,b:15,bl:16,br:17};
+var HT={l:10,r:11,b:15,bl:16,br:17};
 var E=8;
-var CS={10:'w-resize',11:'e-resize',12:'n-resize',13:'nw-resize',14:'ne-resize',15:'s-resize',16:'sw-resize',17:'se-resize'};
+var CS={10:'w-resize',11:'e-resize',15:'s-resize',16:'sw-resize',17:'se-resize'};
 function getHT(e){
   var x=e.clientX,y=e.clientY,w=window.innerWidth,h=window.innerHeight;
-  var L=x<E,R=x>=w-E,T=y<E,B=y>=h-E;
-  if(L&&T)return HT.tl;if(R&&T)return HT.tr;
+  var L=x<E,R=x>=w-E,B=y>=h-E;
   if(L&&B)return HT.bl;if(R&&B)return HT.br;
-  if(T)return HT.t;if(B)return HT.b;
+  if(B)return HT.b;
   if(L)return HT.l;if(R)return HT.r;
   return 0;
 }
@@ -634,8 +629,6 @@ try{if(window!==window.top)return;}catch(e){return;}
 window.addEventListener('keydown',function(e){
   if(!e.ctrlKey)return;
   switch(e.key){
-    case 'r':case 'R':
-      e.preventDefault();location.reload();break;
     case 'f':case 'F':
       e.preventDefault();if(typeof window._gsOpenFind==='function')window._gsOpenFind();break;
   }

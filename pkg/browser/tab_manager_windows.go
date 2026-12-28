@@ -139,6 +139,15 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		p.tabs.update(id, raw, "")
 		p.navigatePageOn(p.wv, raw)
 		p.wv.engine.Focus()
+	case "back":
+		p.GoBack()
+		return
+	case "forward":
+		p.GoForward()
+		return
+	case "reload":
+		p.Reload()
+		return
 	case "address":
 		p.toolbarWv.engine.Focus()
 		p.toolbarWv.Eval("window._tbFocus?.()")
@@ -323,37 +332,62 @@ func (p *WebViewPanel) placePage(width, height int) {
 
 func (p *WebViewPanel) installShortcuts(v *browserView) {
 	v.engine.AcceleratorKeyCallback = func(key uint) bool {
-		if win.GetKeyState(win.VK_CONTROL) >= 0 || win.GetKeyState(win.VK_MENU) < 0 {
+		if v.closed || (v != p.toolbarWv && v != p.wv) {
 			return false
 		}
-		action := ""
-		id := 0
-		switch key {
-		case 'T':
-			action = "new"
-		case 'W':
-			action = "close"
-		case 'L':
-			action = "address"
-		case 'D':
-			action = "bookmark"
-		case win.VK_TAB:
-			action = "next"
-			if win.GetKeyState(win.VK_SHIFT) < 0 {
-				action = "previous"
-			}
-		case win.VK_PRIOR:
-			action = "previous"
-		case win.VK_NEXT:
-			action = "next"
-		default:
-			if key < '1' || key > '9' {
-				return false
-			}
-			action = "number"
-			id = int(key - '0')
+		action, id := tabShortcut(key, win.GetKeyState(win.VK_CONTROL) < 0,
+			win.GetKeyState(win.VK_SHIFT) < 0, win.GetKeyState(win.VK_MENU) < 0)
+		if action == "" {
+			return false
 		}
 		p.queueCommand(action, id, "")
 		return true
 	}
+}
+
+// Handle shortcuts in both controllers so reload and history always target
+// the active page, even when the address bar has keyboard focus.
+func tabShortcut(key uint, ctrl, shift, alt bool) (string, int) {
+	if alt {
+		if !ctrl && !shift {
+			switch key {
+			case win.VK_LEFT:
+				return "back", 0
+			case win.VK_RIGHT:
+				return "forward", 0
+			}
+		}
+		return "", 0
+	}
+	if key == win.VK_F5 {
+		return "reload", 0
+	}
+	if !ctrl {
+		return "", 0
+	}
+	switch key {
+	case 'T':
+		return "new", 0
+	case 'W':
+		return "close", 0
+	case 'L':
+		return "address", 0
+	case 'D':
+		return "bookmark", 0
+	case 'R':
+		return "reload", 0
+	case win.VK_TAB:
+		if shift {
+			return "previous", 0
+		}
+		return "next", 0
+	case win.VK_PRIOR:
+		return "previous", 0
+	case win.VK_NEXT:
+		return "next", 0
+	}
+	if key >= '1' && key <= '9' {
+		return "number", int(key - '0')
+	}
+	return "", 0
 }

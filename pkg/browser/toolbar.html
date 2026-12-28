@@ -194,9 +194,9 @@ document.getElementById('min').addEventListener('click',function(){try{__tbMinim
 document.getElementById('max').addEventListener('click',function(){_updateMaxBtn();try{__tbMaximize();}catch(_){}});
 document.getElementById('cls').addEventListener('click',function(){try{__tbClose();}catch(_){}});
 document.getElementById('new-tab').addEventListener('click',function(){command("new");});
-document.getElementById('back').addEventListener('click',function(){try{__tbBack();}catch(_){}});
-document.getElementById('fwd').addEventListener('click',function(){try{__tbFwd();}catch(_){}});
-document.getElementById('reload').addEventListener('click',function(){try{__tbReload();}catch(_){}});
+for(const [button,action] of [['back','back'],['fwd','forward'],['reload','reload']]){
+  document.getElementById(button).addEventListener('click',()=>command(action));
+}
 document.getElementById('dl-btn').addEventListener('click',function(){try{__tbToggleDownloads();}catch(_){}});
 document.getElementById('badge').addEventListener('click',function(){command("navigate",current,"ghost://privacy");});
 

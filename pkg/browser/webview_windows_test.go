@@ -24,8 +24,8 @@ func TestExtractChromium(t *testing.T) {
 	}
 }
 
-func TestDevToolsBinding(t *testing.T) {
-	// Detect changes to the private fields used by openDevToolsWindow without
+func TestWebViewBindings(t *testing.T) {
+	// Detect changes to the private fields used by callWebViewMethod without
 	// creating a window or calling COM on the test thread.
 	wv, ok := reflect.TypeFor[edge.Chromium]().FieldByName("webview")
 	if !ok || wv.Type != reflect.TypeFor[*edge.ICoreWebView2]() {
@@ -35,8 +35,18 @@ func TestDevToolsBinding(t *testing.T) {
 	if !ok || vtbl.Type.Kind() != reflect.Pointer {
 		t.Fatal("ICoreWebView2.vtbl has changed")
 	}
-	fn, ok := vtbl.Type.Elem().FieldByName("OpenDevToolsWindow")
-	if !ok || fn.Type.Kind() != reflect.Uintptr {
-		t.Fatal("OpenDevToolsWindow binding has changed")
+	for _, name := range []string{"OpenDevToolsWindow", "GoBack", "GoForward", "Reload", "Stop"} {
+		fn, ok := vtbl.Type.Elem().FieldByName(name)
+		if !ok || fn.Type.Kind() != reflect.Uintptr {
+			t.Fatalf("%s binding has changed", name)
+		}
+	}
+	controller, ok := reflect.TypeFor[edge.ICoreWebView2Controller]().FieldByName("vtbl")
+	if !ok || controller.Type.Kind() != reflect.Pointer {
+		t.Fatal("ICoreWebView2Controller.vtbl has changed")
+	}
+	closeFn, ok := controller.Type.Elem().FieldByName("Close")
+	if !ok || closeFn.Type.Kind() != reflect.Uintptr {
+		t.Fatal("controller Close binding has changed")
 	}
 }

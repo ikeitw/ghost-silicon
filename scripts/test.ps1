@@ -11,18 +11,15 @@ $ErrorActionPreference = "Stop"
 
 $env:GOOS   = "windows"
 $env:GOARCH = "amd64"
-$env:CGO_ENABLED = "0"
+$env:CGO_ENABLED = if ($Race) { "1" } else { "0" }
 
-$Args = @("test", "./...")
+$testArgs = @("test", "-timeout=120s", "-v")
 
-if ($Race)  { $Args += "-race" }
-if ($Cover) { $Args += "-coverprofile=coverage.out" }
-
-$Args += "-timeout=120s"
-$Args += "-v"
+if ($Race)  { $testArgs += "-race" }
+if ($Cover) { $testArgs += "-coverprofile=coverage.out" }
 
 Write-Host "Running tests..." -ForegroundColor Cyan
-& go @Args
+& go @testArgs ./...
 
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Tests failed." -ForegroundColor Red
@@ -31,6 +28,7 @@ if ($LASTEXITCODE -ne 0) {
 
 if ($Cover) {
     go tool cover -html=coverage.out -o coverage.html
+    if ($LASTEXITCODE -ne 0) { throw "Coverage generation failed." }
     Write-Host "Coverage report: coverage.html" -ForegroundColor Green
 }
 

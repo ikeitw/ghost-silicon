@@ -49,13 +49,13 @@ test-cover:
 
 ## test-race: Run tests with race detector
 test-race:
-	go test ./... -timeout=120s -race
+	CGO_ENABLED=1 go test -timeout=120s -race ./...
 
 ## lint: Run go vet (and staticcheck if available)
 lint:
 	go vet ./...
-	@which staticcheck > /dev/null 2>&1 && staticcheck ./... || \
-		echo "staticcheck not installed — run: go install honnef.co/go/tools/cmd/staticcheck@latest"
+	@if command -v staticcheck >/dev/null 2>&1; then staticcheck ./...; \
+	else echo "staticcheck unavailable. Run make install-tools to install it."; fi
 
 ## fmt: Format all Go source files
 fmt:

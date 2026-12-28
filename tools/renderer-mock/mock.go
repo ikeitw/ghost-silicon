@@ -40,14 +40,9 @@ func (m *Mock) RunRequests(count int, delay time.Duration) error {
 		for _, method := range methods {
 			result, err := m.client.Call(context.Background(), method, nil)
 			if err != nil {
-				fmt.Printf("  ✗ %-40s ERROR: %v\n", method, err)
-				continue
+				return fmt.Errorf("%s: %w", method, err)
 			}
-			// Pretty-print the result compactly.
-			var compact interface{}
-			_ = json.Unmarshal(result, &compact)
-			out, _ := json.Marshal(compact)
-			fmt.Printf("  ✓ %-40s %s\n", method, string(out))
+			fmt.Printf("  ✓ %-40s %s\n", method, result)
 		}
 		if i < count-1 {
 			time.Sleep(delay)
@@ -60,8 +55,13 @@ func (m *Mock) RunRequests(count int, delay time.Duration) error {
 		SessionID: m.client.SessionID(),
 		Message:   "mock renderer ready",
 	}
-	eventParams, _ := json.Marshal(event)
-	_, _ = m.client.Call(context.Background(), messages.MethodRendererEvent, eventParams)
+	eventParams, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	if _, err := m.client.Call(context.Background(), messages.MethodRendererEvent, eventParams); err != nil {
+		return fmt.Errorf("renderer event: %w", err)
+	}
 	fmt.Printf("\n  ✓ sent %s notification\n", messages.MethodRendererEvent)
 
 	return nil

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ghost-silicon/internal/ipc/protocol"
+	"ghost-silicon/internal/platform/windows/namedpipe"
 )
 
 type BridgeClient struct {
@@ -20,7 +21,7 @@ type BridgeClient struct {
 }
 
 func NewBridgeClient(pipeName string, timeout time.Duration) (*BridgeClient, error) {
-	conn, err := dialPipe(pipeName, timeout)
+	conn, err := namedpipe.Client(pipeName, timeout)
 	if err != nil {
 		return nil, fmt.Errorf("ipc: dial %q: %w", pipeName, err)
 	}
@@ -39,13 +40,15 @@ func (c *BridgeClient) Call(ctx context.Context, method string, params json.RawM
 		Params:  params,
 		ID:      protocol.NewIntID(id),
 	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(10 * time.Second)
+	}
+	if err := c.conn.SetDeadline(deadline); err != nil {
+		return nil, fmt.Errorf("set deadline: %w", err)
+	}
 	if err := c.codec.WriteRequest(req); err != nil {
 		return nil, fmt.Errorf("write request: %w", err)
-	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = c.conn.SetReadDeadline(dl)
-	} else {
-		_ = c.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	}
 	resp, err := c.codec.ReadResponse()
 	if err != nil {

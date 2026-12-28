@@ -867,7 +867,7 @@ function _ensureFb(){
   _fb.style.display='none';
   var btnCss='background:transparent;border:1px solid rgba(255,255,255,.2);color:rgba(255,255,255,.8);font-size:12px;padding:4px 8px;border-radius:4px;cursor:pointer';
   _fb.innerHTML=
-    '<input id="_gs_fi" autocomplete="off" placeholder="FindвЂ¦" '+
+    '<input id="_gs_fi" autocomplete="off" placeholder="Find…" '+
     'style="border:1px solid rgba(255,255,255,.2);border-radius:6px;background:rgba(255,255,255,.08);color:#fff;font-size:13px;padding:4px 10px;outline:none;width:200px">'+
     '<button id="_gs_fp" title="Previous" style="'+btnCss+'">&#8593;</button>'+
     '<button id="_gs_fn" title="Next" style="'+btnCss+'">&#8595;</button>'+
@@ -930,7 +930,7 @@ function _showCtx(e){
     })(img.src);
   }
   if(sel){
-    var short=sel.length>30?sel.slice(0,30)+'вЂ¦':sel;
+    var short=sel.length>30?sel.slice(0,30)+'…':sel;
     (function(q){_cm.appendChild(_ctxItem('Search "'+short+'"',function(){location.href=_searchURL+encodeURIComponent(q);}));})(sel);
   }
   _cm.appendChild(_ctxSep());
@@ -1201,7 +1201,7 @@ function render(){
     var info=document.createElement('div');info.className='bm-info';
     info.innerHTML='<div class="bm-title">'+esc(b.title||b.url)+'</div><div class="bm-url">'+esc(b.url)+'</div>';
     info.onclick=function(){location.href=b.url;};
-    var del=document.createElement('button');del.className='bm-del';del.textContent='вњ•';del.title='Remove';
+    var del=document.createElement('button');del.className='bm-del';del.textContent='✕';del.title='Remove';
     del.onclick=function(){__ghostRemoveBookmark(b.url).then(refresh);};
     d.appendChild(info);d.appendChild(del);l.appendChild(d);
   });
@@ -1252,7 +1252,7 @@ function render(){
     var d=document.createElement('div');d.className='he';
     var info=document.createElement('div');info.className='he-info';
     info.innerHTML='<div class="he-title">'+esc(e.title||e.url)+'</div><div class="he-url">'+esc(e.url)+'</div>';
-    var del=document.createElement('button');del.className='he-del';del.textContent='вњ•';del.title='Remove';
+    var del=document.createElement('button');del.className='he-del';del.textContent='✕';del.title='Remove';
     d.innerHTML='<span class="he-time">'+esc(fmt(e.visited_at))+'</span>';
     d.appendChild(info);d.appendChild(del);
     (function(entry,row,btn){
@@ -1286,7 +1286,7 @@ func (p *WebViewPanel) ghostDownloadsPage() string {
 	body := `<h1>Downloads</h1>
 <div id="list"></div>
 <script>
-var states={0:'DownloadingвЂ¦',1:'Complete',2:'Failed',3:'Cancelled'};
+var states={0:'Downloading…',1:'Complete',2:'Failed',3:'Cancelled'};
 function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
 function render(items){
   var l=document.getElementById('list');

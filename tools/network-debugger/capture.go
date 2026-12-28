@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -22,7 +21,7 @@ type CapturedRequest struct {
 	Error      error
 }
 
-// Capture performs an HTTP GET and records the full exchange.
+// Capture records response metadata and reads at most 512 bytes of the body.
 func Capture(client *http.Client, method, url string) *CapturedRequest {
 	c := &CapturedRequest{URL: url, Method: method}
 
@@ -46,32 +45,11 @@ func Capture(client *http.Client, method, url string) *CapturedRequest {
 	c.Status = resp.Status
 	c.Headers = resp.Header
 
-	buf := new(strings.Builder)
-	_, _ = io.Copy(io.LimitWriter(buf, 512), resp.Body)
-	c.BodyPrefix = buf.String()
+	prefix, err := io.ReadAll(io.LimitReader(resp.Body, 512))
+	c.BodyPrefix = string(prefix)
+	if err != nil {
+		c.Error = fmt.Errorf("read response: %w", err)
+	}
 
 	return c
-}
-
-// limitWriter wraps an io.Writer with a byte count limit.
-type limitWriter struct {
-	w   io.Writer
-	rem int64
-}
-
-func (lw *limitWriter) Write(p []byte) (int, error) {
-	if lw.rem <= 0 {
-		return len(p), nil
-	}
-	if int64(len(p)) > lw.rem {
-		p = p[:lw.rem]
-	}
-	n, err := lw.w.Write(p)
-	lw.rem -= int64(n)
-	return n, err
-}
-
-// io.LimitWriter shim — stdlib added this in Go 1.22; keep for compatibility.
-func limitWriter(w io.Writer, n int64) io.Writer {
-	return &limitWriter{w: w, rem: n}
 }

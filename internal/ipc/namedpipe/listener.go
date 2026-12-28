@@ -11,19 +11,20 @@ import (
 	"fmt"
 	"net"
 
+	"ghost-silicon/internal/platform/windows/namedpipe"
 	"ghost-silicon/internal/telemetry/logging"
 )
 
 // Listener wraps a named pipe server and accepts connections in a loop.
 type Listener struct {
-	server *Server
+	server *namedpipe.Server
 	log    *logging.Logger
 }
 
 // NewListener creates a Listener on pipeName.
 func NewListener(pipeName string, log *logging.Logger) *Listener {
 	return &Listener{
-		server: NewServer(pipeName),
+		server: namedpipe.NewServer(pipeName),
 		log:    log.WithComponent("namedpipe"),
 	}
 }

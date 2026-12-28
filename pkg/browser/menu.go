@@ -49,10 +49,7 @@ type Actions struct {
 func BuildMenu(mw *walk.MainWindow) (*Actions, error) {
 	a := &Actions{}
 
-	// Pre-create all actions.
-	if err := a.createAll(); err != nil {
-		return nil, err
-	}
+	a.createAll()
 
 	// ── File menu ─────────────────────────────────────────────────────────
 	fileMenu, err := walk.NewMenu()
@@ -167,62 +164,24 @@ func BuildContextMenu(includeDevTools bool) (*walk.Menu, error) {
 
 // ── private ───────────────────────────────────────────────────────────────────
 
-func (a *Actions) createAll() error {
-	var err error
-
+func (a *Actions) createAll() {
 	// Navigation
-	if a.Back, err = actionWithShortcut("&Back",
-		walk.Shortcut{Modifiers: walk.ModAlt, Key: walk.KeyLeft}); err != nil {
-		return err
-	}
-	if a.Forward, err = actionWithShortcut("&Forward",
-		walk.Shortcut{Modifiers: walk.ModAlt, Key: walk.KeyRight}); err != nil {
-		return err
-	}
-	if a.Reload, err = actionWithShortcut("&Reload",
-		walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyR}); err != nil {
-		return err
-	}
-	if a.Stop, err = actionWithShortcut("&Stop",
-		walk.Shortcut{Key: walk.KeyEscape}); err != nil {
-		return err
-	}
-	if a.Home, err = actionWithShortcut("&Home",
-		walk.Shortcut{Modifiers: walk.ModAlt, Key: walk.KeyHome}); err != nil {
-		return err
-	}
+	a.Back = actionWithShortcut("&Back", walk.Shortcut{Modifiers: walk.ModAlt, Key: walk.KeyLeft})
+	a.Forward = actionWithShortcut("&Forward", walk.Shortcut{Modifiers: walk.ModAlt, Key: walk.KeyRight})
+	a.Reload = actionWithShortcut("&Reload", walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyR})
+	a.Stop = actionWithShortcut("&Stop", walk.Shortcut{Key: walk.KeyEscape})
+	a.Home = actionWithShortcut("&Home", walk.Shortcut{Modifiers: walk.ModAlt, Key: walk.KeyHome})
 
 	// Tabs
-	if a.NewTab, err = actionWithShortcut("&New Tab",
-		walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyT}); err != nil {
-		return err
-	}
-	if a.CloseTab, err = actionWithShortcut("&Close Tab",
-		walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyW}); err != nil {
-		return err
-	}
+	a.NewTab = actionWithShortcut("&New Tab", walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyT})
+	a.CloseTab = actionWithShortcut("&Close Tab", walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyW})
 
 	// View
-	if a.ZoomIn, err = actionWithShortcut("Zoom &In",
-		walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyAdd}); err != nil {
-		return err
-	}
-	if a.ZoomOut, err = actionWithShortcut("Zoom &Out",
-		walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeySubtract}); err != nil {
-		return err
-	}
-	if a.ZoomReset, err = actionWithShortcut("Reset &Zoom",
-		walk.Shortcut{Modifiers: walk.ModControl, Key: walk.Key0}); err != nil {
-		return err
-	}
-	if a.Fullscreen, err = actionWithShortcut("&Full Screen",
-		walk.Shortcut{Key: walk.KeyF11}); err != nil {
-		return err
-	}
-	if a.DevTools, err = actionWithShortcut("&Developer Tools",
-		walk.Shortcut{Key: walk.KeyF12}); err != nil {
-		return err
-	}
+	a.ZoomIn = actionWithShortcut("Zoom &In", walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyAdd})
+	a.ZoomOut = actionWithShortcut("Zoom &Out", walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeySubtract})
+	a.ZoomReset = actionWithShortcut("Reset &Zoom", walk.Shortcut{Modifiers: walk.ModControl, Key: walk.Key0})
+	a.Fullscreen = actionWithShortcut("&Full Screen", walk.Shortcut{Key: walk.KeyF11})
+	a.DevTools = actionWithShortcut("&Developer Tools", walk.Shortcut{Key: walk.KeyF12})
 
 	// Profile / settings
 	a.SwitchProfile = walk.NewAction()
@@ -231,30 +190,20 @@ func (a *Actions) createAll() error {
 	a.Settings.SetText("&Settings")
 
 	// Window panels
-	if a.Downloads, err = actionWithShortcut("&Downloads",
-		walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyJ}); err != nil {
-		return err
-	}
+	a.Downloads = actionWithShortcut("&Downloads", walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyJ})
 	a.Bookmarks = walk.NewAction()
 	a.Bookmarks.SetText("&Bookmarks")
 
 	// Application
 	a.About = walk.NewAction()
 	a.About.SetText("&About Ghost-Silicon")
-	if a.Quit, err = actionWithShortcut("&Quit",
-		walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyQ}); err != nil {
-		return err
-	}
+	a.Quit = actionWithShortcut("&Quit", walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyQ})
 
-	return nil
 }
 
-func actionWithShortcut(text string, sc walk.Shortcut) (*walk.Action, error) {
+func actionWithShortcut(text string, sc walk.Shortcut) *walk.Action {
 	a := walk.NewAction()
 	a.SetText(text)
-	if err := a.SetShortcut(sc); err != nil {
-		// Non-fatal: shortcut may conflict on some machines.
-		_ = err
-	}
-	return a, nil
+	_ = a.SetShortcut(sc) // A shortcut conflict should not disable the menu item.
+	return a
 }

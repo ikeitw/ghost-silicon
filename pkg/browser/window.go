@@ -1,14 +1,10 @@
 //go:build windows
 
-// Package browser — main browser window.
-// Window is the root Walk MainWindow. It owns the WebView panel, bookmarks,
-// download manager, devtools, and menu actions. The browser chrome (address
-// bar, tabs, nav buttons) is rendered as an HTML overlay inside WebView2 rather
-// than as Win32 child windows, which avoids all Z-order and WndProc conflicts.
+// Window owns the hidden Walk host, the visible WebView2 windows and their
+// menu actions, shortcuts and profile stores.
 package browser
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"syscall"
@@ -55,8 +51,6 @@ type Window struct {
 	opts WindowOptions
 	log  *logging.Logger
 	zoom float64
-
-	cancelFn context.CancelFunc
 }
 
 // NewWindow creates the browser window but does not open it.
@@ -81,10 +75,6 @@ func NewWindow(opts WindowOptions) (*Window, error) {
 // the home page, and starts the Walk message loop.
 // It blocks until the window is closed.
 func (w *Window) Open() error {
-	ctx, cancel := context.WithCancel(context.Background())
-	w.cancelFn = cancel
-	defer cancel()
-
 	// ── MainWindow ────────────────────────────────────────────────────────
 	mw, err := walk.NewMainWindow()
 	if err != nil {
@@ -177,7 +167,6 @@ func (w *Window) Open() error {
 	w.webview.Navigate(w.webview.InitialURL())
 
 	// ── Message loop ──────────────────────────────────────────────────────
-	_ = ctx // reserved for future goroutines owned by Window
 	mw.Run()
 	w.log.Info("browser window closing")
 	DisposeThemeFonts()
@@ -264,19 +253,6 @@ func (w *Window) wireWebViewCallbacks() {
 	wv.OnLoadError = func(url, msg string) {
 		w.log.Warn("page load error", "url", url, "error", msg)
 	}
-}
-
-// ── Status bar ────────────────────────────────────────────────────────────────
-
-func (w *Window) buildStatusBar() error {
-	sb, err := walk.NewStatusBar(w.mw)
-	if err != nil {
-		return err
-	}
-	item := walk.NewStatusBarItem()
-	item.SetText("Ready")
-	sb.Items().Add(item)
-	return nil
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

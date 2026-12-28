@@ -988,7 +988,7 @@ func (p *WebViewPanel) injectChromeOverlayOn(wv webview2.WebView) {
 	p.wv = orig
 }
 
-// injectResizeEdges injects a JS listener that detects cursor proximity to
+// injectResizeEdgesOn injects a JS listener that detects cursor proximity to
 // viewport edges and calls __ghostStartResize.
 func (p *WebViewPanel) injectResizeEdgesOn(wv webview2.WebView) {
 	wv.Init(`(function(){
@@ -1017,8 +1017,6 @@ document.addEventListener('mousedown',function(e){
 })();`)
 }
 
-func (p *WebViewPanel) injectResizeEdges() { p.injectResizeEdgesOn(p.wv) }
-
 func (p *WebViewPanel) injectKeyboardShortcutsOn(wv webview2.WebView) {
 	wv.Init(`(function(){
 'use strict';
@@ -1042,8 +1040,6 @@ window.addEventListener('keydown',function(e){
 });
 })();`)
 }
-
-func (p *WebViewPanel) injectKeyboardShortcuts() { p.injectKeyboardShortcutsOn(p.wv) }
 
 // ghostPageDataURL builds a ghost:// page, injects the current tab state as
 // window.__ghostInitTabs so _load() can restore it synchronously without the
@@ -2081,8 +2077,6 @@ func (p *WebViewPanel) setupContentView(wv webview2.WebView) {
 	p.bindEventBridgeOn(wv)
 }
 
-func (p *WebViewPanel) bindEventBridge() { p.bindEventBridgeOn(p.wv) }
-
 func (p *WebViewPanel) bindEventBridgeOn(wv webview2.WebView) {
 	thisWV := wv // captured for active-tab guard
 	wv.Bind("__ghostOnNavStart", func(url string) {
@@ -2323,13 +2317,6 @@ func (p *WebViewPanel) injectPolyfillOn(wv webview2.WebView) error {
 	err := p.injectPolyfill()
 	p.wv = orig
 	return err
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 func (p *WebViewPanel) subclassFrameless(hwnd win.HWND) {

@@ -3,8 +3,8 @@
 ## Default Mode: Embedded WebView2
 
 Leave `engine.executable` empty to use the embedded WebView2 runtime.
-The browser creates separate toolbar and content views and injects its
-profile script into the content view.
+The browser creates a dedicated toolbar and a content view for each live
+tab. Each content view receives the profile script.
 
 ## External renderer support
 

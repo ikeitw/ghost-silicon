@@ -99,7 +99,8 @@
 - [x] Frameless window (WS_CAPTION removed, DWM shadow + rounded corners)
 - [x] WndProc subclass (WM_NCHITTEST / WM_NCCALCSIZE)
 - [x] Dedicated WebView2 toolbar
-  - [x] Tab strip with JS state persisted in Go
+  - [x] Go-managed tab strip with an independent WebView2 controller per live tab
+  - [x] Restore tab order and selection, loading other tabs on demand
   - [x] Address bar with search engine URL (chosen at setup)
   - [x] Navigation buttons (back, forward, reload, stop, home)
   - [x] Window controls (minimize, maximize/restore, close)
@@ -132,7 +133,6 @@
 - [ ] Bookmark bar (second fixed row in HTML chrome)
 - [ ] Bookmark manager (`ghost://bookmarks`)
 - [ ] History page (`ghost://history`) with search and delete
-- [ ] Session restore (reload last tabs on startup)
 - [ ] Download shelf (retractable bar, progress, pause/cancel)
 - [ ] Downloads page (`ghost://downloads`)
 - [ ] Settings SPA (`ghost://settings`)

@@ -13,7 +13,8 @@
 |---|---|
 | Frameless window (no OS title bar) | WS_CAPTION removed, DWM shadow restored |
 | WebView2 toolbar | Tab strip, address bar, nav buttons, window controls — all HTML |
-| Multi-tab support | JS state persisted in Go; same-URL switch skips navigation |
+| Multi-tab support | Each live tab retains its page and history across switches |
+| Session restore | Go restores the saved tab list and loads the selected page first |
 | Setup wizard | OS, GPU, browser UA, language, timezone, search engine |
 | Identity polyfill | navigator.*, screen.*, WebGL, canvas/audio/font noise |
 | Search engine choice | Address bar uses chosen engine; context-menu "Search for…" too |
@@ -37,7 +38,6 @@
 | Feature | What to build |
 |---|---|
 | **Omnibox suggestions** | Query history + search suggest API as user types; show dropdown |
-| **Ctrl+L focus** | Focus address bar from keyboard |
 | **ghost:// autocomplete** | Suggest `ghost://settings`, `ghost://history`, etc. |
 
 ### Bookmarks
@@ -56,7 +56,6 @@ The `BookmarkStore` data model exists. UI is minimal.
 |---|---|
 | **History page** | `ghost://history` — paginated, searchable, grouped by day |
 | **Delete entries** | Per-entry, per-day, all-time |
-| **Session restore** | Reload last open tabs on startup |
 
 ### Downloads
 

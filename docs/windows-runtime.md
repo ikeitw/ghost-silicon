@@ -15,8 +15,8 @@ runtime requirements, isolation primitives, and Win32 integration.
 
 ## Frameless Window
 
-The browser chrome (tab strip, address bar) is an HTML overlay. The OS title
-bar is removed so it does not overlap.
+The browser uses the top of its WebView2 host for the tab strip and address
+bar. It removes the OS caption and places the selected page below the toolbar.
 
 In `pkg/browser/webview.go` (`NewWebViewPanel`):
 
@@ -33,7 +33,9 @@ dwmapi.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND)
 
 A custom WndProc (`subclassFrameless`) handles:
 - `WM_NCCALCSIZE` — removes the non-client area so WebView2 fills the entire frame
-- `WM_NCHITTEST` — returns `HTCLIENT` everywhere (drag and resize handled in JS)
+- `WM_NCHITTEST` — identifies resize borders and the client area
+- `WM_SIZE` — resizes the toolbar and the selected tab
+- `WM_CLOSE` — defers closing while a tab transition is in progress
 
 ## Job Objects (external renderer mode)
 

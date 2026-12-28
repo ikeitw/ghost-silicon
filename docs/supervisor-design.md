@@ -84,9 +84,9 @@ Construction (`NewWindow`) sets defaults; `Open()` does the real work:
 3. Build menu bar + `Actions`
 4. Open `BookmarkStore` + `BrowsingHistoryStore` (JSON files in the browser profile)
 5. Create `DownloadManager`
-6. Create `WebViewPanel` (passes `SearchEngineURL` from `WindowOptions`)
-7. Wire action callbacks (`wireActions`) and WebView event callbacks
-8. Restore the active tab or navigate to `ghost://newtab`
+6. Create `WebViewPanel` with the search URL from `WindowOptions`
+7. Restore the active tab or navigate to `ghost://newtab` during panel creation
+8. Wire action callbacks (`wireActions`) and WebView event callbacks
 9. `mw.Run()` — blocks until window closed
 
 `Window.Close()` is safe to call from any goroutine (posts to UI thread via
@@ -94,22 +94,24 @@ Construction (`NewWindow`) sets defaults; `Open()` does the real work:
 
 ## WebViewPanel (`pkg/browser/webview.go`)
 
-The toolbar and content each have a WebView2 instance. Go resizes the
-toolbar child window and calls `PutBounds` on the content controller.
+Go sets the toolbar bounds on the top-level WebView2 controller and
+positions the active tab's child window below it using the window DPI.
 
 | Function | Role |
 |---|---|
-| `ghostToolbarPage()` | Tab strip, navigation buttons, address bar and window controls |
-| `injectPolyfill()` | Profile values for the content page |
-| `injectChromeOverlay()` | Context menu, download shelf and find bar |
+| `toolbar.html` | Tab strip, navigation buttons, address bar and window controls |
+| `injectPolyfillOn()` | Profile values for each page |
+| `injectChromeOverlayOn()` | Context menu, download shelf and find bar |
 | `injectResizeEdgesOn()` | Resize gestures near the window border |
 
 ### Tab state and navigation
 
-The toolbar reads `window.__tbInitTabs` on startup and can request state via
-`__tbGetTabs`. The `__tbSetTabs` binding updates `tabsJSON` and saves
-`tabs.json` under the active browser profile. The toolbar calls `__tbGoTo`
-for navigation. Go converts internal `ghost://` pages to HTML data URLs.
+`tab_manager_windows.go` queues toolbar and keyboard commands on the UI
+thread. Creating a WebView2 controller runs a nested Windows message loop,
+so further commands wait until the current transition finishes. Each live
+controller belongs to a stable tab ID. Go loads the selected tab on startup
+and creates other restored controllers on first selection. It converts
+internal `ghost://` pages to HTML data URLs for navigation.
 
 ### Search engine
 

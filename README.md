@@ -1,8 +1,8 @@
 # Ghost-Silicon
 
 Ghost-Silicon is a Windows browser written in Go. It uses Microsoft Edge
-WebView2 for web content and a separate WebView2 window for the tab strip
-and address bar. The setup wizard lets you create or resume a browser profile.
+WebView2 for the toolbar and each live tab. The setup wizard lets you
+create or resume a browser profile.
 
 ## Run on Windows
 
@@ -19,6 +19,29 @@ For development, `.\scripts\dev.ps1` runs the browser with debug logging.
 The Windows manifest is already embedded in the checked-in resource object.
 After changing the manifest, regenerate the object with
 `go generate ./cmd/ghost-silicon` using MinGW's `windres`.
+
+## Working with tabs
+
+Switching tabs keeps each page loaded with its own form contents, scroll
+position and navigation history. Drag a tab to reorder it. When the strip
+fills up, scroll over it with the mouse wheel.
+
+| Action | Shortcut |
+|---|---|
+| Open a tab and focus the address bar | Ctrl+T |
+| Close a tab | Ctrl+W or middle-click the tab |
+| Select the next or previous tab | Ctrl+Tab or Ctrl+Shift+Tab |
+| Select a tab by position | Ctrl+1 through Ctrl+8, or Ctrl+9 for the last tab |
+| Focus the address bar | Ctrl+L |
+| Open a link in the background | Ctrl+click or middle-click |
+| Open a link and switch to it | Ctrl+Shift+click |
+| Go back or forward | Alt+Left or Alt+Right |
+| Reload the current page | Ctrl+R or F5 |
+
+Closing the last tab closes the window. Resuming the same profile restores
+tab addresses, order and selection. Only the selected tab loads immediately.
+Unsaved form contents and navigation history within a tab last for the live
+session only.
 
 ## Configuration and data
 

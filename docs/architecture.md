@@ -22,7 +22,7 @@ injected at document creation changes selected JavaScript API values.
 │  │  │  WebView2 toolbar and content controllers         │  │   │
 │  │  │                                                    │  │   │
 │  │  │  ┌──────────────────────────────────────────────┐  │  │   │
-│  │  │  │  Toolbar WebView2 (82 pixels high)           │  │  │   │
+│  │  │  │  Toolbar WebView2 (82 CSS pixels high)       │  │  │   │
 │  │  │  │  — tab strip, address bar, nav buttons       │  │  │   │
 │  │  │  │  — window controls (min / max / close)       │  │  │   │
 │  │  │  └──────────────────────────────────────────────┘  │  │   │
@@ -64,7 +64,8 @@ main()
   │
   ├─ browser.NewWindow() + win.Open()
   │     ├─ Walk MainWindow (hidden, message-loop only)
-  │     ├─ Content WebView2 below the toolbar
+  │     ├─ WebView2 host for the toolbar and child windows
+  │     ├─ Restore the tab list and create the selected page
   │     ├─ Identity polyfill injected (AddScriptToExecuteOnDocumentCreated)
   │     ├─ Toolbar WebView2 loads its own HTML
   │     ├─ ghost:// bindings registered
@@ -114,13 +115,15 @@ Injected via `AddScriptToExecuteOnDocumentCreated`. It overrides:
 
 ### Toolbar and content (`pkg/browser/webview.go`)
 
-`ghostToolbarPage` renders the tab strip, address bar, navigation and window
-controls in a child WebView2. The toolbar saves tab state through
-`__tbSetTabs` and reads it through `__tbGetTabs`. Go persists the state in
-`tabs.json` under the selected browser profile.
+The host WebView2 renders the embedded `toolbar.html`. The toolbar sends
+commands through `__tbCommand` and receives snapshots through `_tbRender`.
+Go owns tab IDs, order and selection in `tab_state_windows.go` and saves
+them with URLs and titles in the browser profile's `tabs.json`.
 
-The content controller starts below the toolbar. `injectChromeOverlay`
-adds page interactions such as the context menu, find bar and download shelf.
+Each live tab has a WebView2 controller in a child window below the toolbar.
+Switching tabs hides the old window and shows the selected one. Page events
+update the owning tab even when multiple tabs have the same URL.
+`injectChromeOverlayOn` adds the context menu, find bar and download shelf.
 
 ### Internal pages
 

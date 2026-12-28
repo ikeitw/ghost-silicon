@@ -1,9 +1,6 @@
 //go:build windows
 
-// Package browser — tab strip (Walk fallback).
-// TabStrip is a Walk CustomWidget that draws tabs using Walk's Canvas API.
-// It is superseded by the HTML chrome overlay in webview.go; kept here as a
-// fallback in case the HTML approach is ever dropped.
+// TabStrip is the native Walk fallback for the WebView2 toolbar.
 package browser
 
 import (
@@ -58,7 +55,7 @@ type TabStrip struct {
 func NewTabStrip(parent walk.Container) (*TabStrip, error) {
 	ts := &TabStrip{active: -1}
 
-	cw, err := walk.NewCustomWidget(parent, 0, ts.paint)
+	cw, err := walk.NewCustomWidgetPixels(parent, 0, ts.paint)
 	if err != nil {
 		return nil, fmt.Errorf("tab strip widget: %w", err)
 	}
@@ -164,19 +161,26 @@ const (
 	dtTabCenter = walk.DrawTextFormat(win.DT_SINGLELINE | win.DT_VCENTER | win.DT_CENTER)
 )
 
-func (ts *TabStrip) paint(canvas *walk.Canvas, updateBounds walk.Rectangle) error {
+func (ts *TabStrip) snapshot() ([]Tab, int) {
 	ts.mu.RLock()
-	tabs := make([]*Tab, len(ts.tabs))
-	copy(tabs, ts.tabs)
-	active := ts.active
-	ts.mu.RUnlock()
+	defer ts.mu.RUnlock()
+	tabs := make([]Tab, len(ts.tabs))
+	for i, t := range ts.tabs {
+		tabs[i] = *t
+	}
+	return tabs, ts.active
+}
+
+func (ts *TabStrip) paint(canvas *walk.Canvas, updateBounds walk.Rectangle) error {
+	tabs, active := ts.snapshot()
 
 	bgBrush, err := walk.NewSolidColorBrush(ColorSurface)
 	if err != nil {
 		return err
 	}
 	defer bgBrush.Dispose()
-	canvas.FillRectangle(bgBrush, updateBounds)
+	canvas.FillRectanglePixels(bgBrush, updateBounds)
+	pixels := func(r walk.Rectangle) walk.Rectangle { return walk.RectangleFrom96DPI(r, canvas.DPI()) }
 
 	if len(tabs) == 0 {
 		return nil
@@ -184,13 +188,7 @@ func (ts *TabStrip) paint(canvas *walk.Canvas, updateBounds walk.Rectangle) erro
 
 	bounds := ts.widget.ClientBounds()
 	totalW := bounds.Width - 34 // reserve room for the + button on the right
-	tabW := totalW / len(tabs)
-	if tabW > TabMaxWidth {
-		tabW = TabMaxWidth
-	}
-	if tabW < TabMinWidth {
-		tabW = TabMinWidth
-	}
+	tabW := max(TabMinWidth, min(TabMaxWidth, totalW/len(tabs)))
 
 	font := Font() // may be nil before first font init; drawing is skipped below
 
@@ -208,14 +206,14 @@ func (ts *TabStrip) paint(canvas *walk.Canvas, updateBounds walk.Rectangle) erro
 			fillColor = ColorSurfaceRaised
 		}
 		if tabBrush, bErr := walk.NewSolidColorBrush(fillColor); bErr == nil {
-			canvas.FillRectangle(tabBrush, walk.Rectangle{X: x, Y: y, Width: w, Height: h})
+			canvas.FillRectanglePixels(tabBrush, pixels(walk.Rectangle{X: x, Y: y, Width: w, Height: h}))
 			tabBrush.Dispose()
 		}
 
 		// Active tab: blue accent line along the top edge.
 		if isActive {
 			if accentBrush, aErr := walk.NewSolidColorBrush(ColorAccent); aErr == nil {
-				canvas.FillRectangle(accentBrush, walk.Rectangle{X: x, Y: y, Width: w, Height: 3})
+				canvas.FillRectanglePixels(accentBrush, pixels(walk.Rectangle{X: x, Y: y, Width: w, Height: 3}))
 				accentBrush.Dispose()
 			}
 		}
@@ -239,7 +237,7 @@ func (ts *TabStrip) paint(canvas *walk.Canvas, updateBounds walk.Rectangle) erro
 			Width:  w - TabCloseSize - TabPadX*2,
 			Height: h - 8,
 		}
-		_ = canvas.DrawText(title, font, textColor, textRect, dtTabTitle)
+		_ = canvas.DrawTextPixels(title, font, textColor, pixels(textRect), dtTabTitle)
 
 		// ── Close (×) button ──────────────────────────────────────────────
 		// Show on active tab always, and on inactive tabs when there are
@@ -255,18 +253,15 @@ func (ts *TabStrip) paint(canvas *walk.Canvas, updateBounds walk.Rectangle) erro
 			if isActive {
 				closeColor = ColorText
 			}
-			_ = canvas.DrawText("×", font, closeColor, closeRect, dtTabCenter)
+			_ = canvas.DrawTextPixels("×", font, closeColor, pixels(closeRect), dtTabCenter)
 		}
 	}
 
 	// ── "+" new-tab button ────────────────────────────────────────────────
 	if font != nil {
-		btnX := len(tabs) * tabW
-		if btnX > totalW {
-			btnX = totalW
-		}
+		btnX := min(len(tabs)*tabW, totalW)
 		newRect := walk.Rectangle{X: btnX + 4, Y: 4, Width: 24, Height: bounds.Height - 4}
-		_ = canvas.DrawText("+", font, ColorTextMuted, newRect, dtTabCenter)
+		_ = canvas.DrawTextPixels("+", font, ColorTextMuted, pixels(newRect), dtTabCenter)
 	}
 
 	return nil
@@ -278,22 +273,16 @@ func (ts *TabStrip) onMouseDown(x, y int, button walk.MouseButton) {
 	if button != walk.LeftButton {
 		return
 	}
-	ts.mu.RLock()
-	tabs := make([]*Tab, len(ts.tabs))
-	copy(tabs, ts.tabs)
-	ts.mu.RUnlock()
+	tabs, active := ts.snapshot()
+	if len(tabs) == 0 {
+		return
+	}
 
 	bounds := ts.widget.ClientBounds()
 	totalW := bounds.Width - 34
-	tabW := totalW / len(tabs)
-	if tabW > TabMaxWidth {
-		tabW = TabMaxWidth
-	}
-	if tabW < TabMinWidth {
-		tabW = TabMinWidth
-	}
+	tabW := max(TabMinWidth, min(TabMaxWidth, totalW/len(tabs)))
 
-	plusX := len(tabs) * tabW
+	plusX := min(len(tabs)*tabW, totalW)
 	if x >= plusX && x <= plusX+32 {
 		if ts.OnNew != nil {
 			ts.OnNew()
@@ -308,16 +297,13 @@ func (ts *TabStrip) onMouseDown(x, y int, button walk.MouseButton) {
 			continue
 		}
 		closeLeft := tabRight - TabCloseSize - 4
-		if x >= closeLeft && (len(tabs) > 1 || i == ts.active) {
+		if x >= closeLeft && (len(tabs) > 1 || i == active) {
 			if ts.OnClose != nil {
 				ts.OnClose(t.ID)
 			}
 			return
 		}
-		ts.mu.Lock()
-		ts.active = i
-		ts.mu.Unlock()
-		ts.widget.Invalidate()
+		ts.SelectTab(t.ID)
 		if ts.OnSelect != nil {
 			ts.OnSelect(t.ID)
 		}

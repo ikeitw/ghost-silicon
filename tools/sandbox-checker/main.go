@@ -50,9 +50,7 @@ func (c *Checker) Run() *CheckReport {
 		c.isolation.RestrictedToken,
 		"Restricted tokens are required for privilege reduction")
 
-	for _, w := range c.isolation.Warnings {
-		r.Warnings = append(r.Warnings, w)
-	}
+	r.Warnings = append(r.Warnings, c.isolation.Warnings...)
 
 	return r
 }

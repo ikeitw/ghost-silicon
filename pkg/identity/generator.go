@@ -3,7 +3,6 @@ package identity
 import (
 	"fmt"
 	"math/rand"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -190,9 +189,7 @@ func (g *Generator) randomChromeUA() (ua, appVersion string) {
 	patch := g.rng.Intn(100)
 
 	version := fmt.Sprintf("%d.%d.%d.%d", major, minor, build, patch)
-	core := fmt.Sprintf("Windows NT 10.0; Win64; x64") +
-		fmt.Sprintf(") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s Safari/537.36", version)
-	ua = "Mozilla/5.0 (" + core
-	appVersion = "5.0 (" + strings.TrimPrefix(ua, "Mozilla/5.0 (")
+	appVersion = fmt.Sprintf("5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s Safari/537.36", version)
+	ua = "Mozilla/" + appVersion
 	return ua, appVersion
 }

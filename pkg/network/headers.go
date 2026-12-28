@@ -6,6 +6,7 @@ package network
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -33,9 +34,8 @@ func DefaultHeaderPolicy() *HeaderPolicy {
 	}
 }
 
-// ProfileHeaderPolicy builds a header policy that injects the Accept-Language
-// header from the profile's language list and the correct timezone hint.
-func ProfileHeaderPolicy(languages []string, timezone string) *HeaderPolicy {
+// ProfileHeaderPolicy sets Accept-Language when the request omits it.
+func ProfileHeaderPolicy(languages []string, _ string) *HeaderPolicy {
 	p := DefaultHeaderPolicy()
 	if len(languages) > 0 {
 		p.SetIfMissing = map[string]string{
@@ -66,27 +66,9 @@ func buildAcceptLanguage(langs []string) string {
 		return "en-US,en;q=0.9"
 	}
 	parts := make([]string, len(langs))
-	for i, lang := range langs {
-		if i == 0 {
-			parts[i] = lang
-		} else {
-			q := 1.0 - float64(i)*0.1
-			if q < 0.1 {
-				q = 0.1
-			}
-			parts[i] = lang + ";q=" + formatQ(q)
-		}
+	parts[0] = langs[0]
+	for i := 1; i < len(langs); i++ {
+		parts[i] = langs[i] + ";q=0." + strconv.Itoa(max(1, 10-i))
 	}
 	return strings.Join(parts, ",")
-}
-
-func formatQ(q float64) string {
-	s := strings.TrimRight(strings.TrimRight(
-		strings.Replace(strings.Replace(
-			strings.Replace(string(rune(int(q*10+0.5)+'0')), "10", "1.0", 1),
-			"0", "0.", 1), ".", "0.", 1), "0"), ".")
-	_ = s
-	// Simple fixed-point: one decimal place.
-	tenths := int(q*10 + 0.5)
-	return "0." + string(rune('0'+tenths))
 }

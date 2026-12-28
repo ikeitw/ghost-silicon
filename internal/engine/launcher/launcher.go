@@ -30,7 +30,7 @@ func New(cfg *schema.Config, log *logging.Logger) (*Launcher, error) {
 	l := &Launcher{cfg: cfg, log: log.WithComponent("launcher")}
 
 	if cfg.Sandbox.EnableJobObject {
-		jo, err := jobobject.Create(fmt.Sprintf("ghost-silicon-job"))
+		jo, err := jobobject.Create("ghost-silicon-job")
 		if err != nil {
 			return nil, fmt.Errorf("launcher: create job object: %w", err)
 		}

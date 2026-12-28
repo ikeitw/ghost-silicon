@@ -164,7 +164,7 @@ func (w *Window) Open() error {
 		"pipe", w.opts.PipeName,
 		"version", version.Version,
 	)
-	w.webview.Navigate(w.webview.InitialURL())
+	defer w.webview.shutdownTabs()
 
 	// ── Message loop ──────────────────────────────────────────────────────
 	mw.Run()
@@ -205,8 +205,8 @@ func (w *Window) wireActions() {
 	a.Stop.Triggered().Attach(func() { w.webview.Stop() })
 	a.Home.Triggered().Attach(func() { w.webview.Navigate(defaultHomeURL) })
 
-	a.NewTab.Triggered().Attach(func() { w.webview.Navigate(defaultHomeURL) })
-	a.CloseTab.Triggered().Attach(func() { w.mw.Close() })
+	a.NewTab.Triggered().Attach(func() { w.webview.queueCommand("new", 0, "") })
+	a.CloseTab.Triggered().Attach(func() { w.webview.queueCommand("close", 0, "") })
 
 	a.ZoomIn.Triggered().Attach(func() { w.adjustZoom(+0.1) })
 	a.ZoomOut.Triggered().Attach(func() { w.adjustZoom(-0.1) })

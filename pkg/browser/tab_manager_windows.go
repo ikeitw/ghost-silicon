@@ -1,0 +1,336 @@
+package browser
+
+import (
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lxn/win"
+)
+
+//go:embed toolbar.html
+var toolbarHTML string
+
+// WebView2 pumps a nested message loop while creating a controller. Return
+// from its event handler before opening a page, then drain commands in order.
+func (p *WebViewPanel) queueCommand(action string, id int, value string) {
+	p.mainWindow.Synchronize(func() {
+		if p.shuttingDown {
+			return
+		}
+		p.pending = append(p.pending, func() { p.command(action, id, value) })
+		if p.busy {
+			return
+		}
+		p.busy = true
+		defer func() { p.busy = false }()
+		for len(p.pending) > 0 && !p.shuttingDown {
+			next := p.pending[0]
+			p.pending = p.pending[1:]
+			next()
+		}
+	})
+}
+
+func (p *WebViewPanel) command(action string, id int, value string) {
+	if id == 0 {
+		id = p.tabs.Current
+	}
+	var err error
+	switch action {
+	case "new", "open":
+		raw := defaultHomeURL
+		if action == "open" {
+			raw = tabURL(value)
+			if raw == "" {
+				return
+			}
+		}
+		previous := p.tabs.Current
+		p.tabs.open(raw)
+		err = p.activateTab(p.tabs.Current, raw == defaultHomeURL)
+		if err != nil {
+			p.tabs.remove(p.tabs.Current)
+			p.tabs.Current = previous
+		}
+	case "next", "previous", "number":
+		n := len(p.tabs.Tabs)
+		i := p.tabs.index(p.tabs.Current)
+		switch action {
+		case "next":
+			i = (i + 1) % n
+		case "previous":
+			i = (i + n - 1) % n
+		case "number":
+			i = id - 1
+			if id == 9 {
+				i = n - 1
+			}
+			if i < 0 || i >= n {
+				return
+			}
+		}
+		err = p.activateTab(p.tabs.Tabs[i].ID, false)
+	case "select":
+		err = p.activateTab(id, false)
+	case "close":
+		i := p.tabs.index(id)
+		if i < 0 {
+			return
+		}
+		if len(p.tabs.Tabs) == 1 {
+			win.PostMessage(p.wvHWND, win.WM_CLOSE, 0, 0)
+			return
+		}
+		if p.tabs.Current == id {
+			next := i + 1
+			if next == len(p.tabs.Tabs) {
+				next = i - 1
+			}
+			err = p.activateTab(p.tabs.Tabs[next].ID, false)
+		}
+		if err == nil {
+			p.tabs.remove(id)
+			if page := p.pages[id]; page != nil {
+				delete(p.pages, id)
+				page.Destroy()
+			}
+			p.renderTabs(false)
+		}
+	case "move":
+		if to, e := strconv.Atoi(value); e == nil {
+			p.tabs.move(id, to)
+			p.renderTabs(false)
+		}
+	case "navigate":
+		raw := tabURL(value)
+		if raw == "" || p.tabs.Current != id {
+			p.renderTabs(false)
+			return
+		}
+		p.tabs.update(id, raw, "")
+		p.navigatePage(raw)
+		p.renderTabs(false)
+		p.wv.engine.Focus()
+	case "address":
+		p.toolbarWv.engine.Focus()
+		p.toolbarWv.Eval("window._tbFocus?.()")
+		return
+	case "bookmark":
+		p.toolbarWv.Eval("window._bmToggle?.()")
+		return
+	default:
+		return
+	}
+	if err != nil {
+		p.log.Warn("tab command failed", "action", action, "error", err.Error())
+		p.renderTabs(false)
+		return
+	}
+	p.scheduleSave()
+}
+
+func (p *WebViewPanel) activateTab(id int, focusAddress bool) error {
+	i := p.tabs.index(id)
+	if i < 0 {
+		return nil
+	}
+	page := p.pages[id]
+	fresh := page == nil
+	if fresh {
+		var err error
+		page, err = p.newPage()
+		if err != nil {
+			return err
+		}
+		p.pages[id] = page
+	}
+	if p.wv != nil && p.wv != page {
+		if p.devToolsHWND != 0 {
+			win.PostMessage(p.devToolsHWND, win.WM_CLOSE, 0, 0)
+			p.devToolsHWND = 0
+		}
+		_ = p.wv.engine.Hide()
+		win.ShowWindow(p.wv.child, win.SW_HIDE)
+	}
+	p.tabs.Current = id
+	p.wv = page
+	p.layout()
+	if fresh {
+		p.navigatePage(p.tabs.Tabs[i].URL)
+	}
+	win.ShowWindow(page.child, win.SW_SHOWNA)
+	_ = page.engine.Show()
+	if focusAddress {
+		p.toolbarWv.engine.Focus()
+	} else {
+		page.engine.Focus()
+	}
+	p.renderTabs(focusAddress)
+	return nil
+}
+
+func (p *WebViewPanel) navigatePage(raw string) {
+	if strings.HasPrefix(raw, "ghost://") {
+		raw = "data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(p.ghostPageHTML(raw)))
+	}
+	p.wv.Navigate(raw)
+}
+
+func (p *WebViewPanel) pageChanged(page *browserView, raw, title string) {
+	if page.closed || p.shuttingDown {
+		return
+	}
+	raw = tabURL(raw)
+	if raw == "" {
+		return
+	}
+	for id, view := range p.pages {
+		if view != page {
+			continue
+		}
+		i := p.tabs.index(id)
+		if i < 0 {
+			return
+		}
+		previous := p.tabs.Tabs[i]
+		if !p.tabs.update(id, raw, title) {
+			return
+		}
+		if previous.URL != raw {
+			p.auditLog.record("navigate", raw)
+			if p.wv == page && p.OnURLChange != nil {
+				p.OnURLChange(raw)
+			}
+		}
+		p.renderTabs(false)
+		p.scheduleSave()
+		return
+	}
+}
+
+func (p *WebViewPanel) renderTabs(focus bool) {
+	data, err := json.Marshal(p.tabs)
+	if err != nil || p.shuttingDown {
+		return
+	}
+	p.toolbarWv.Eval(fmt.Sprintf("window._tbRender?.(%s,%t)", data, focus))
+	title := p.tabs.Tabs[p.tabs.index(p.tabs.Current)].Title
+	p.toolbarWv.SetTitle(title + " — Ghost-Silicon")
+	if p.OnTitleChange != nil {
+		p.OnTitleChange(title)
+	}
+}
+
+func (p *WebViewPanel) scheduleSave() {
+	if p.userDataDir == "" {
+		return
+	}
+	if p.saver != nil {
+		p.saver.Stop()
+	}
+	p.saver = time.AfterFunc(150*time.Millisecond, func() {
+		p.mainWindow.Synchronize(func() {
+			if !p.shuttingDown {
+				p.flushTabs()
+			}
+		})
+	})
+}
+
+func (p *WebViewPanel) flushTabs() {
+	if p.userDataDir == "" {
+		return
+	}
+	data, err := json.Marshal(p.tabs)
+	if err == nil {
+		err = saveTabs(p.userDataDir, data)
+	}
+	if err != nil {
+		p.log.Warn("save tabs", "error", err.Error())
+	}
+}
+
+func (p *WebViewPanel) shutdownTabs() {
+	p.shuttingDown = true
+	if p.saver != nil {
+		p.saver.Stop()
+	}
+	p.flushTabs()
+	for _, page := range p.pages {
+		page.Destroy()
+	}
+}
+
+func (p *WebViewPanel) toolbarHeight() int {
+	dpi := win.GetDpiForWindow(p.wvHWND)
+	if dpi == 0 {
+		dpi = 96
+	}
+	return int((82*dpi + 48) / 96)
+}
+
+func (p *WebViewPanel) layout() {
+	var r win.RECT
+	if !win.GetClientRect(p.wvHWND, &r) || r.Right <= 0 || r.Bottom <= 0 {
+		return
+	}
+	// The WebView2 wrapper's internal rectangle type has these fields.
+	bounds := struct{ Left, Top, Right, Bottom int32 }{Right: r.Right, Bottom: int32(p.toolbarHeight())}
+	_ = p.toolbarWv.engine.GetController().PutBounds(bounds)
+	if p.devToolsHWND != 0 && win.IsWindowVisible(p.devToolsHWND) {
+		p.adjustDevToolsSplit(int(r.Right), int(r.Bottom))
+	} else {
+		p.placePage(int(r.Right), int(r.Bottom))
+	}
+}
+
+func (p *WebViewPanel) placePage(width, height int) {
+	if p.wv == nil {
+		return
+	}
+	top := p.toolbarHeight()
+	win.MoveWindow(p.wv.child, 0, int32(top), int32(max(1, width)), int32(max(1, height-top)), true)
+	p.wv.engine.Resize()
+}
+
+func (p *WebViewPanel) installShortcuts(v *browserView) {
+	v.engine.AcceleratorKeyCallback = func(key uint) bool {
+		if win.GetKeyState(win.VK_CONTROL) >= 0 || win.GetKeyState(win.VK_MENU) < 0 {
+			return false
+		}
+		action := ""
+		id := 0
+		switch key {
+		case 'T':
+			action = "new"
+		case 'W':
+			action = "close"
+		case 'L':
+			action = "address"
+		case 'D':
+			action = "bookmark"
+		case win.VK_TAB:
+			action = "next"
+			if win.GetKeyState(win.VK_SHIFT) < 0 {
+				action = "previous"
+			}
+		case win.VK_PRIOR:
+			action = "previous"
+		case win.VK_NEXT:
+			action = "next"
+		default:
+			if key < '1' || key > '9' {
+				return false
+			}
+			action = "number"
+			id = int(key - '0')
+		}
+		p.queueCommand(action, id, "")
+		return true
+	}
+}

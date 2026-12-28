@@ -30,6 +30,9 @@ import (
 // The pinned go-webview2 version keeps its Chromium instance private.
 // Check the field type before accessing it so layout changes are harmless.
 func extractChromium(wv webview2.WebView) *edge.Chromium {
+	if page, ok := wv.(*browserView); ok && page != nil {
+		return page.engine
+	}
 	v := reflect.ValueOf(wv)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
 		return nil
@@ -65,31 +68,27 @@ func openDevToolsWindow(c *edge.Chromium) {
 	}
 }
 
-// toolbarH is the pixel height of the dedicated toolbar WebView2 window.
-// Content WebView2 rendering always starts at y=toolbarH.
-const toolbarH = 82
-
-// WebViewPanel wraps a go-webview2 WebView that occupies the entire Walk
-// MainWindow client area.  The browser chrome (toolbar, tabs, address bar) is
-// rendered in a separate toolbar WebView2 pinned above the content WebView2,
-// isolating it from page JavaScript that could hide or break a position:fixed overlay.
+// WebViewPanel hosts the toolbar and a separate child window for each live tab.
 type WebViewPanel struct {
 	mainWindow *walk.MainWindow
-	wv         webview2.WebView
+	wv         *browserView
 
 	br          *bridge.Bridge
 	log         *logging.Logger
 	userDataDir string
 
 	wvHWND          win.HWND // top-level window created by go-webview2
-	toolbarWv       webview2.WebView
-	toolbarHWND     win.HWND // toolbar child window reparented into wvHWND
-	curURL          string   // last URL reported by the content WebView2
+	toolbarWv       *browserView
+	tabs            tabState
+	pages           map[int]*browserView
+	pending         []func()
+	busy            bool
+	shuttingDown    bool
+	saver           *time.Timer
 	devToolsHWND    win.HWND // non-zero once DevTools is reparented into wvHWND
 	devToolsPending bool     // true while the goroutine is waiting for the DevTools HWND
 
 	wndProcCb       uintptr // keeps subclassed WndProc callback alive (GC guard)
-	tabsJSON        string  // JSON tab state persisted across navigations
 	searchEngineURL string  // URL prefix for address-bar text searches
 
 	// Feature stores wired to JS bindings.
@@ -215,71 +214,18 @@ func NewWebViewPanel(
 	}
 	p.auditLog.record("start", "browser started with profile "+br.Profile().Name)
 
-	wv := webview2.NewWithOptions(webview2.WebViewOptions{
-		Debug:     false,
-		DataPath:  userDataDir,
-		AutoFocus: true,
+	host := webview2.NewWithOptions(webview2.WebViewOptions{
+		DataPath: filepath.Join(userDataDir, ".toolbar"),
 		WindowOptions: webview2.WindowOptions{
-			Width:  defaultWindowW,
-			Height: defaultWindowH,
-			Center: true,
+			Title: "Ghost-Silicon", Width: defaultWindowW, Height: defaultWindowH, Center: true,
 		},
 	})
-	if wv == nil {
-		return nil, fmt.Errorf("webview2: failed to create instance - ensure the WebView2 Runtime (Edge) is installed")
+	engine := extractChromium(host)
+	if engine == nil {
+		return nil, fmt.Errorf("cannot create WebView2 toolbar")
 	}
-	p.wv = wv
-	p.log.Info("webview2 initialised")
-
-	// Wire Blocker.ShouldBlock to WebResourceRequested so the badge counter
-	// reflects real blocked requests and resources are suppressed.
-	if c := extractChromium(p.wv); c != nil {
-		blocker := p.blocker
-		nl := p.netLog
-		al := p.auditLog
-		c.WebResourceRequestedCallback = func(
-			req *edge.ICoreWebView2WebResourceRequest,
-			args *edge.ICoreWebView2WebResourceRequestedEventArgs,
-		) {
-			uri, err := req.GetUri()
-			if err != nil {
-				return
-			}
-			host := extractHost(uri)
-			blocked := blocker.ShouldBlock(uri)
-			nl.record(host, uri, blocked)
-			if blocked {
-				al.record("blocked", host)
-				if env := c.Environment(); env != nil {
-					if resp, e2 := env.CreateWebResourceResponse(nil, 200, "OK", ""); e2 == nil {
-						_ = args.PutResponse(resp)
-					}
-				}
-			}
-			// on_request_count rotation: fire on the UI thread when threshold hit.
-			if p.rotState != nil {
-				if newProf, rotated := p.rotState.IncrementRequests(); rotated {
-					mw := p.mainWindow
-					mw.Synchronize(func() {
-						p.br.UpdateProfile(newProf)
-						_ = p.injectPolyfill()
-						p.auditLog.record("rotation", "request-count rotation → "+newProf.Name)
-					})
-				}
-			}
-		}
-		c.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
-		p.log.Info("ad/tracker blocker wired to WebResourceRequested")
-	}
-
-	// Whenever the download list changes, push updated JSON to the JS shelf.
-	dlMgr.onChange = func() {
-		data, _ := json.Marshal(dlMgr.All())
-		js := "if(typeof _dlPush==='function')_dlPush(" + string(data) + ");"
-		mw.Synchronize(func() { wv.Eval(js) })
-	}
-
-	wvHWND := win.HWND(uintptr(p.wv.Window()))
+	p.toolbarWv = wrapView(host, engine, 0)
+	wvHWND := win.HWND(uintptr(host.Window()))
 	p.wvHWND = wvHWND
 	wvStyle := win.GetWindowLong(wvHWND, win.GWL_STYLE)
 	win.SetWindowLong(wvHWND, win.GWL_STYLE, wvStyle&^win.WS_CAPTION|win.WS_CLIPCHILDREN)
@@ -294,99 +240,18 @@ func NewWebViewPanel(
 	dwmapi.NewProc("DwmSetWindowAttribute").Call(
 		uintptr(wvHWND), 33, uintptr(unsafe.Pointer(&cornerPref)), 4)
 
-	// Created separately from the content WebView2 so page scripts can never
-	// interfere with the tab strip or address bar.
-	tbarWv := webview2.NewWithOptions(webview2.WebViewOptions{
-		Debug:    false,
-		DataPath: filepath.Join(userDataDir, ".toolbar"),
-		WindowOptions: webview2.WindowOptions{
-			Width:  defaultWindowW,
-			Height: defaultWindowH,
-		},
-	})
-	if tbarWv == nil {
-		return nil, fmt.Errorf("webview2: failed to create toolbar instance")
-	}
-	p.toolbarWv = tbarWv
-	tbHWND := win.HWND(uintptr(tbarWv.Window()))
-	p.toolbarHWND = tbHWND
-
-	// Reparent toolbar window as WS_CHILD of wvHWND (same technique as DevTools).
-	tbStyle := uint32(win.GetWindowLong(tbHWND, win.GWL_STYLE))
-	tbStyle = (tbStyle &^ uint32(win.WS_POPUP) &^ uint32(win.WS_CAPTION) &^
-		uint32(win.WS_THICKFRAME) &^ uint32(win.WS_SYSMENU)) | uint32(win.WS_CHILD)
-	win.SetWindowLong(tbHWND, win.GWL_STYLE, int32(tbStyle))
-	const wsExAppWindow = 0x00040000
-	tbExStyle := win.GetWindowLong(tbHWND, win.GWL_EXSTYLE)
-	win.SetWindowLong(tbHWND, win.GWL_EXSTYLE, tbExStyle&^int32(wsExAppWindow))
-	win.SetParent(tbHWND, wvHWND)
-	win.SetWindowPos(tbHWND, 0, 0, 0, 0, 0,
-		win.SWP_FRAMECHANGED|win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOZORDER|win.SWP_NOACTIVATE)
-	var initCR win.RECT
-	win.GetClientRect(wvHWND, &initCR)
-	win.MoveWindow(tbHWND, 0, 0, initCR.Right, int32(toolbarH), true)
-	win.SetWindowPos(tbHWND, win.HWND_TOP, 0, 0, 0, 0,
-		win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
-	win.ShowWindow(tbHWND, win.SW_SHOW)
-
-	const swMaximize = 3
-
-	p.wv.Bind("__ghostDebug", func(msg string) {
-		p.log.Info("JS-DEBUG: " + msg)
-	})
-
-	p.loadTabsJSON()
-
-	p.wv.Bind("__ghostStartResize", func(ht int) {
-		var pt win.POINT
-		win.GetCursorPos(&pt)
-		lp := uintptr(pt.Y)<<16 | uintptr(uint16(pt.X))
-		win.ReleaseCapture()
-		win.PostMessage(wvHWND, win.WM_NCLBUTTONDOWN, uintptr(ht), lp)
-	})
-
-	// These let keyboard shortcuts and the context menu in the content WebView2
-	// reach the toolbar WebView2 through Go without any JS-to-JS cross-frame call.
-	p.wv.Bind("__ghostNewTab", func() {
-		p.mainWindow.Synchronize(func() {
-			if p.toolbarWv != nil {
-				p.toolbarWv.Eval("if(typeof _gsNewTab==='function')_gsNewTab();")
-			}
-		})
-	})
-	p.wv.Bind("__ghostCloseTab", func() {
-		p.mainWindow.Synchronize(func() {
-			if p.toolbarWv != nil {
-				p.toolbarWv.Eval("if(typeof _gsCloseCurrentTab==='function')_gsCloseCurrentTab();")
-			}
-		})
-	})
-	p.wv.Bind("__ghostOpenInNewTab", func(url string) {
-		if url == "" || strings.HasPrefix(url, "javascript:") {
-			return
+	p.tabs = restoreTabs(nil)
+	if userDataDir != "" {
+		data, err := os.ReadFile(filepath.Join(userDataDir, "tabs.json"))
+		if err == nil {
+			p.tabs = restoreTabs(data)
+		} else if !os.IsNotExist(err) {
+			p.log.Warn("read tabs", "error", err.Error())
 		}
-		urlJSON, _ := json.Marshal(url)
-		p.mainWindow.Synchronize(func() {
-			if p.toolbarWv != nil {
-				p.toolbarWv.Eval("if(typeof _gsOpenInNewTab==='function')_gsOpenInNewTab(" + string(urlJSON) + ");")
-			}
-		})
-	})
-	p.wv.Bind("__ghostFocusAddr", func() {
-		p.mainWindow.Synchronize(func() {
-			if p.toolbarWv != nil {
-				p.toolbarWv.Eval("(function(){var a=document.getElementById('_gs_addr');if(a){a.focus();a.select();}})()")
-			}
-		})
-	})
-	p.wv.Bind("__ghostToggleBm", func() {
-		p.mainWindow.Synchronize(func() {
-			if p.toolbarWv != nil {
-				p.toolbarWv.Eval("if(typeof _bmToggle==='function')_bmToggle();")
-			}
-		})
-	})
-
+	}
+	p.pages = make(map[int]*browserView)
+	p.installShortcuts(p.toolbarWv)
+	const swMaximize = 3
 	p.toolbarWv.Bind("__tbMinimize", func() {
 		win.PostMessage(wvHWND, win.WM_SYSCOMMAND, win.SC_MINIMIZE, 0)
 	})
@@ -432,38 +297,6 @@ func NewWebViewPanel(
 	p.toolbarWv.Bind("__tbReload", func() {
 		p.mainWindow.Synchronize(func() { p.wv.Eval("location.reload()") })
 	})
-	p.toolbarWv.Bind("__tbGetTabs", func() {
-		data := p.tabsJSON
-		p.mainWindow.Synchronize(func() {
-			p.toolbarWv.Eval("if(window.__tbTabsCb){var _f=window.__tbTabsCb;window.__tbTabsCb=null;_f(" + data + ");}")
-		})
-	})
-	p.toolbarWv.Bind("__tbSetTabs", func(j string) {
-		p.tabsJSON = j
-		go p.saveTabsJSON(j)
-	})
-	p.toolbarWv.Bind("__tbGoTo", func(url, tabsJSON string) {
-		if tabsJSON == "" {
-			tabsJSON = p.tabsJSON
-		}
-		if strings.HasPrefix(url, "ghost://") {
-			html := p.ghostPageHTML(url)
-			if tabsJSON != "" {
-				html = strings.Replace(html, "</head>",
-					`<script>window.__ghostInitTabs=`+tabsJSON+`;</script></head>`, 1)
-			}
-			dataURL := "data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(html))
-			p.mainWindow.Synchronize(func() {
-				p.tabsJSON = tabsJSON
-				p.wv.Navigate(dataURL)
-			})
-		} else {
-			p.mainWindow.Synchronize(func() {
-				p.tabsJSON = tabsJSON
-				p.wv.Navigate(url)
-			})
-		}
-	})
 	p.toolbarWv.Bind("__tbAddBookmark", func(url, title string) {
 		_, _ = p.bookmarks.Add(url, title)
 	})
@@ -488,260 +321,32 @@ func NewWebViewPanel(
 			p.wv.Eval("if(typeof _gsDlToggle==='function')_gsDlToggle();")
 		})
 	})
-	p.toolbarWv.Bind("__tbOnLoad", func() {
-		if p.curURL == "" {
-			return
-		}
-		url := p.curURL
-		p.mainWindow.Synchronize(func() {
-			urlJSON, _ := json.Marshal(url)
-			p.toolbarWv.Eval("if(typeof _tbNavUpdate==='function')_tbNavUpdate(" + string(urlJSON) + ")")
-		})
+	p.toolbarWv.Bind("__tbOnLoad", func() { p.renderTabs(false) })
+	p.toolbarWv.Bind("__tbCommand", func(action string, id int, value string) {
+		p.queueCommand(action, id, value)
 	})
 	p.toolbarWv.Bind("__tbDebug", func(msg string) {
 		p.log.Info("TB-DEBUG: " + msg)
 	})
 
-	p.wv.Bind("__ghostAddBookmark", func(url, title string) {
-		_, _ = p.bookmarks.Add(url, title)
-		p.mainWindow.Synchronize(func() {
-			p.wv.Eval("if(typeof _bmBarUpdate==='function')_bmBarUpdate();")
-		})
-	})
-	p.wv.Bind("__ghostRemoveBookmark", func(url string) {
-		_ = p.bookmarks.RemoveByURL(url)
-		p.mainWindow.Synchronize(func() {
-			p.wv.Eval("if(typeof _bmBarUpdate==='function')_bmBarUpdate();")
-		})
-	})
-	p.wv.Bind("__ghostGetBookmarks", func() string {
-		data, _ := json.Marshal(p.bookmarks.All())
-		return string(data)
-	})
-	p.wv.Bind("__ghostIsBookmarked", func(url string) bool {
-		return p.bookmarks.Has(url)
-	})
-
-	p.wv.Bind("__ghostRecordHistory", func(url, title string) {
-		p.browsingHist.Record(url, title)
-	})
-	p.wv.Bind("__ghostGetHistory", func() string {
-		data, _ := json.Marshal(p.browsingHist.All())
-		return string(data)
-	})
-	p.wv.Bind("__ghostDeleteHistoryEntry", func(url string) {
-		p.browsingHist.DeleteByURL(url)
-	})
-	p.wv.Bind("__ghostClearHistory", func() {
-		p.browsingHist.Clear()
-	})
-
-	p.wv.Bind("__ghostGetDownloads", func() string {
-		data, _ := json.Marshal(p.dlMgr.All())
-		return string(data)
-	})
-	p.wv.Bind("__ghostDownloadStarted", func(url, filename string, total int64) string {
-		dir := filepath.Join(p.userDataDir, "Downloads")
-		return p.dlMgr.Start(url, filename, filepath.Join(dir, filename), total)
-	})
-	p.wv.Bind("__ghostOpenFolder", func(path string) {
-		if path == "" {
-			return
-		}
-		_ = exec.Command("explorer", "/select,", path).Start()
-	})
-
-	p.wv.Bind("__ghostGetBlockedCount", func() int64 {
-		return p.blocker.BlockedCount()
-	})
-
-	// Called from the HTML context menu and the F12 action.
-	// JS bindings run in a goroutine, so Synchronize onto the UI thread first.
-	p.wv.Bind("__ghostOpenDevTools", func() {
-		p.mainWindow.Synchronize(func() {
-			p.EmbedDevToolsToggle()
-		})
-	})
-
-	p.wv.Bind("__ghostGetPrivacyData", func() string {
-		cfg := p.buildConfig()
-		prof := p.br.Profile()
-		d := privacyData{
-			ProfileName:         prof.Name,
-			BlockedCount:        p.blocker.BlockedCount(),
-			UserAgent:           cfg.UserAgent,
-			Platform:            cfg.Platform,
-			Language:            cfg.Language,
-			Timezone:            cfg.Timezone,
-			HardwareConcurrency: cfg.HardwareConcurrency,
-			DeviceMemory:        cfg.DeviceMemory,
-			GPUVendor:           cfg.GPUVendor,
-			GPURenderer:         cfg.GPURenderer,
-			CanvasSeed:          cfg.CanvasSeed,
-			AudioSeed:           cfg.AudioSeed,
-			WebGLSeed:           cfg.WebGLSeed,
-		}
-		b, _ := json.Marshal(d)
-		return string(b)
-	})
-
-	p.wv.Bind("__ghostGetProfile", func() string {
-		cfg := p.buildConfig()
-		prof := p.br.Profile()
-		d := profileDataFull{
-			ProfileName:         prof.Name,
-			UserAgent:           cfg.UserAgent,
-			Platform:            cfg.Platform,
-			Language:            cfg.Language,
-			Languages:           cfg.Languages,
-			Timezone:            cfg.Timezone,
-			HardwareConcurrency: cfg.HardwareConcurrency,
-			DeviceMemory:        cfg.DeviceMemory,
-			GPUVendor:           cfg.GPUVendor,
-			GPURenderer:         cfg.GPURenderer,
-			CanvasSeed:          cfg.CanvasSeed,
-			AudioSeed:           cfg.AudioSeed,
-			WebGLSeed:           cfg.WebGLSeed,
-			FontSeed:            cfg.FontSeed,
-		}
-		b, _ := json.Marshal(d)
-		return string(b)
-	})
-	p.wv.Bind("__ghostSaveProfile", func(jsonStr string) {
-		var cfg profileDataFull
-		if err := json.Unmarshal([]byte(jsonStr), &cfg); err != nil {
-			return
-		}
-		prof := *p.br.Profile()
-		prof.Browser.UserAgent = cfg.UserAgent
-		prof.Hardware.Platform = cfg.Platform
-		prof.Network.Timezone = cfg.Timezone
-		if cfg.HardwareConcurrency > 0 {
-			prof.Hardware.CPUCores = cfg.HardwareConcurrency
-		}
-		if cfg.DeviceMemory > 0 {
-			prof.Hardware.RAMMb = int(cfg.DeviceMemory * 1024)
-		}
-		if cfg.Language != "" {
-			prof.Browser.Languages = []string{cfg.Language}
-		}
-		p.br.UpdateProfile(&prof)
-		p.auditLog.record("settings-save", "profile settings updated for "+prof.Name)
-		if err := p.injectPolyfill(); err != nil {
-			p.log.Warn("polyfill re-injection after settings save failed", "error", err.Error())
-		}
-	})
-
-	p.wv.Bind("__ghostListProfiles", func() string {
-		activeID := p.br.Profile().ID
-		var items []profileListItem
-		if p.identityStore != nil {
-			if metas, err := p.identityStore.List(); err == nil {
-				for _, m := range metas {
-					item := profileListItem{ID: m.ID, Name: m.Name, Active: m.ID == activeID}
-					if full, err2 := p.identityStore.Load(m.ID); err2 == nil {
-						item.OS = full.Hardware.Platform
-						item.Browser = extractBrowserName(full.Browser.UserAgent)
-					}
-					items = append(items, item)
-				}
-			}
-		}
-		if len(items) == 0 {
-			prof := p.br.Profile()
-			items = []profileListItem{{
-				ID: prof.ID, Name: prof.Name,
-				OS: prof.Hardware.Platform, Browser: extractBrowserName(prof.Browser.UserAgent),
-				Active: true,
-			}}
-		}
-		b, _ := json.Marshal(items)
-		return string(b)
-	})
-	p.wv.Bind("__ghostSwitchProfile", func(id string) {
-		if p.identityStore == nil {
-			return
-		}
-		newProf, err := p.identityStore.Load(id)
-		if err != nil {
-			p.log.Warn("switch profile: load failed", "id", id, "error", err.Error())
-			return
-		}
-		p.br.UpdateProfile(newProf)
-		if p.rotState != nil {
-			if rs, e2 := identity.NewRotationState(newProf, p.rotPolicy); e2 == nil {
-				p.rotState = rs
-			}
-		}
-		if err2 := p.injectPolyfill(); err2 != nil {
-			p.log.Warn("polyfill re-injection after profile switch failed", "error", err2.Error())
-		}
-		p.auditLog.record("profile-switch", "switched to "+newProf.Name)
-		p.log.Info("profile switched", "id", id, "name", newProf.Name)
-	})
-
-	p.wv.Bind("__ghostNavigate", p.handleGhostScheme)
-
-	// ── Network log / Audit log / Blocklist bindings ──────────────────────────
-	p.wv.Bind("__ghostGetNetworkLog", func() string {
-		b, _ := json.Marshal(p.netLog.snapshot())
-		return string(b)
-	})
-	p.wv.Bind("__ghostClearNetworkLog", func() { p.netLog.clear() })
-	p.wv.Bind("__ghostGetAuditLog", func() string {
-		b, _ := json.Marshal(p.auditLog.snapshot())
-		return string(b)
-	})
-	p.wv.Bind("__ghostFetchBlocklist", func(url string) string {
-		if err := p.blocker.FetchAndReload(url); err != nil {
-			return err.Error()
-		}
-		p.auditLog.record("blocklist", "reloaded from "+url)
-		return ""
-	})
-
-	// setupContentView registers all content bindings on p.wv with the
-	// active-tab guards and injects all persistent polyfill/overlay scripts.
-	// It runs after the inline bindings above so its versions win.
-	p.setupContentView(p.wv)
-
-	{
-		var cr win.RECT
-		win.GetClientRect(wvHWND, &cr)
-		p.setWebViewBounds(0, toolbarH, int(cr.Right), int(cr.Bottom))
+	dlMgr.onChange = func() {
+		data, _ := json.Marshal(dlMgr.All())
+		mw.Synchronize(func() { p.Eval("window._dlPush?.(" + string(data) + ")") })
 	}
-
-	{
-		html := p.ghostToolbarPage()
-		if p.tabsJSON != "" {
-			html = strings.Replace(html, "</head>",
-				`<script>window.__tbInitTabs=`+p.tabsJSON+`;</script></head>`, 1)
-		}
-		p.toolbarWv.Navigate("data:text/html;base64," +
-			base64.StdEncoding.EncodeToString([]byte(html)))
+	err := p.activateTab(p.tabs.Current, false)
+	if err != nil {
+		host.Destroy()
+		return nil, err
 	}
-
+	p.layout()
+	searchJSON, _ := json.Marshal(p.searchEngineURL)
+	html := strings.Replace(toolbarHTML, "GS_SEARCH_URL", string(searchJSON), 1)
+	p.toolbarWv.Navigate("data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(html)))
 	return p, nil
 }
 
-func (p *WebViewPanel) Navigate(url string) {
-	if p.wv == nil {
-		return
-	}
-	p.log.Info("navigate", "url", url)
-	if strings.HasPrefix(url, "ghost://") {
-		p.wv.Navigate("data:text/html;base64," + p.ghostPageDataURL(url))
-		// Push the pretty ghost:// URL to the toolbar address bar immediately,
-		// because the content WebView2 will only report a data: URL via __ghostOnURL.
-		if p.toolbarWv != nil {
-			urlJSON, _ := json.Marshal(url)
-			p.mainWindow.Synchronize(func() {
-				p.toolbarWv.Eval("if(typeof _tbNavUpdate==='function')_tbNavUpdate(" + string(urlJSON) + ")")
-			})
-		}
-		return
-	}
-	p.wv.Navigate(url)
+func (p *WebViewPanel) Navigate(raw string) {
+	p.queueCommand("navigate", p.tabs.Current, raw)
 }
 
 func (p *WebViewPanel) Reload() {
@@ -795,7 +400,7 @@ func (p *WebViewPanel) UpdateProfile() {
 // toolbar WebView2.  This overlay only provides: context menu, window.open /
 // target=_blank intercepts, download shelf, and the find bar.
 
-func (p *WebViewPanel) injectChromeOverlay() {
+func (p *WebViewPanel) injectChromeOverlayOn(wv webview2.WebView) {
 	script := fmt.Sprintf(`(function(){
 'use strict';
 try{if(window!==window.top)return;}catch(e){return;}
@@ -978,14 +583,7 @@ window.addEventListener('load',function(){
 });
 })();`, p.searchEngineURL)
 
-	p.wv.Init(script)
-}
-
-func (p *WebViewPanel) injectChromeOverlayOn(wv webview2.WebView) {
-	orig := p.wv
-	p.wv = wv
-	p.injectChromeOverlay()
-	p.wv = orig
+	wv.Init(script)
 }
 
 // injectResizeEdgesOn injects a JS listener that detects cursor proximity to
@@ -1024,31 +622,13 @@ try{if(window!==window.top)return;}catch(e){return;}
 window.addEventListener('keydown',function(e){
   if(!e.ctrlKey)return;
   switch(e.key){
-    case 't':case 'T':
-      e.preventDefault();try{__ghostNewTab();}catch(_){}break;
-    case 'w':case 'W':
-      e.preventDefault();try{__ghostCloseTab();}catch(_){}break;
-    case 'l':case 'L':
-      e.preventDefault();try{__ghostFocusAddr();}catch(_){}break;
     case 'r':case 'R':
       e.preventDefault();location.reload();break;
-    case 'd':case 'D':
-      e.preventDefault();try{__ghostToggleBm();}catch(_){}break;
     case 'f':case 'F':
       e.preventDefault();if(typeof window._gsOpenFind==='function')window._gsOpenFind();break;
   }
 });
 })();`)
-}
-
-// ghostPageDataURL encodes the internal page and its current tab state.
-func (p *WebViewPanel) ghostPageDataURL(url string) string {
-	html := p.ghostPageHTML(url)
-	if p.tabsJSON != "" {
-		script := `<script>window.__ghostInitTabs=` + p.tabsJSON + `;</script>`
-		html = strings.Replace(html, "</head>", script+"</head>", 1)
-	}
-	return base64.StdEncoding.EncodeToString([]byte(html))
 }
 
 // ghostPageHTML returns fully self-contained HTML for ghost:// internal URLs.
@@ -1104,54 +684,8 @@ body{font-family:'Segoe UI',system-ui,sans-serif;
 	return html
 }
 
-// loadTabsJSON reads the saved tab state from the profile directory.
-// Silently no-ops if the file does not exist (first launch with this profile).
-func (p *WebViewPanel) loadTabsJSON() {
-	if p.userDataDir == "" {
-		return
-	}
-	data, err := os.ReadFile(filepath.Join(p.userDataDir, "tabs.json"))
-	if err == nil && len(data) > 0 {
-		p.tabsJSON = string(data)
-	}
-}
-
-// saveTabsJSON atomically writes the tab state to the profile directory.
-func (p *WebViewPanel) saveTabsJSON(j string) {
-	if p.userDataDir == "" {
-		return
-	}
-	path := filepath.Join(p.userDataDir, "tabs.json")
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(j), 0o600); err == nil {
-		_ = os.Rename(tmp, path)
-	}
-}
-
-// InitialURL returns the URL the browser should navigate to on startup.
-// For session restore: returns the saved current tab's URL if it is a regular
-// web URL; falls back to ghost://newtab otherwise.
-func (p *WebViewPanel) InitialURL() string {
-	var state struct {
-		Tabs []struct {
-			ID  int    `json:"id"`
-			URL string `json:"url"`
-		} `json:"tabs"`
-		Current int `json:"current"`
-	}
-	if err := json.Unmarshal([]byte(p.tabsJSON), &state); err != nil {
-		return defaultHomeURL
-	}
-	for _, t := range state.Tabs {
-		if t.ID == state.Current {
-			if t.URL == "" || strings.HasPrefix(t.URL, "ghost://") || strings.HasPrefix(t.URL, "data:") {
-				return defaultHomeURL
-			}
-			return t.URL
-		}
-	}
-	return defaultHomeURL
-}
+// InitialURL is the validated address of the selected tab.
+func (p *WebViewPanel) InitialURL() string { return p.tabs.Tabs[p.tabs.index(p.tabs.Current)].URL }
 
 func ghostPageBase(page, extraCSS, bodyContent string) string {
 	return `<!DOCTYPE html><html><head>
@@ -1548,366 +1082,64 @@ refresh();setInterval(refresh,2000);
 	return ghostPageBase("audit", css, body)
 }
 
-// ghostToolbarPage returns the standalone 82 px HTML page loaded into the
-// toolbar WebView2.  All chrome interactions use __tb* Go bindings.
-func (p *WebViewPanel) ghostToolbarPage() string {
-	searchURL := p.searchEngineURL
-	if searchURL == "" {
-		searchURL = "https://duckduckgo.com/?q="
+// setupContentView runs exactly once for each materialized tab.
+func (p *WebViewPanel) setupContentView(wv *browserView) {
+	// Wire Blocker.ShouldBlock to WebResourceRequested so the badge counter
+	// reflects real blocked requests and resources are suppressed.
+	if c := wv.engine; c != nil {
+		blocker := p.blocker
+		nl := p.netLog
+		al := p.auditLog
+		c.WebResourceRequestedCallback = func(
+			req *edge.ICoreWebView2WebResourceRequest,
+			args *edge.ICoreWebView2WebResourceRequestedEventArgs,
+		) {
+			uri, err := req.GetUri()
+			if err != nil {
+				return
+			}
+			host := extractHost(uri)
+			blocked := blocker.ShouldBlock(uri)
+			nl.record(host, uri, blocked)
+			if blocked {
+				al.record("blocked", host)
+				if env := c.Environment(); env != nil {
+					if resp, e2 := env.CreateWebResourceResponse(nil, 200, "OK", ""); e2 == nil {
+						_ = args.PutResponse(resp)
+					}
+				}
+			}
+			// on_request_count rotation: fire on the UI thread when threshold hit.
+			if p.rotState != nil {
+				if newProf, rotated := p.rotState.IncrementRequests(); rotated {
+					mw := p.mainWindow
+					mw.Synchronize(func() {
+						p.br.UpdateProfile(newProf)
+						_ = p.injectPolyfill()
+						p.auditLog.record("rotation", "request-count rotation → "+newProf.Name)
+					})
+				}
+			}
+		}
+		c.AddWebResourceRequestedFilter("*", edge.COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+		p.log.Info("ad/tracker blocker wired to WebResourceRequested")
 	}
-	searchJSON, _ := json.Marshal(searchURL)
-	return `<!DOCTYPE html><html><head>
-<meta charset="utf-8">
-<script>window.__tbSearchURL=` + string(searchJSON) + `;</script>
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;height:82px;overflow:hidden;
-  background:linear-gradient(90deg,#3D1A0A 0%,#2A1560 40%,#0A1A6B 70%,#050E40 100%);
-  color:#E8E8F4;font-family:'Segoe UI',system-ui,sans-serif;user-select:none;-webkit-user-select:none}
-#tabs-row{height:38px;display:flex;align-items:flex-end;padding:0 0 0 8px;overflow:hidden}
-#tablist{display:flex;align-items:flex-end;gap:2px;overflow:hidden;flex:1;min-width:0}
-.tab{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.12);border-bottom:none;
-  border-radius:8px 8px 0 0;padding:0 4px 0 10px;height:30px;display:flex;align-items:center;
-  font-size:12px;color:rgba(255,255,255,.6);max-width:180px;min-width:80px;cursor:pointer;flex-shrink:0;
-  transition:background .18s,color .18s}
-.tab.active{background:rgba(255,255,255,.2);color:#fff;border-color:rgba(255,255,255,.28)}
-.tab:hover:not(.active){background:rgba(255,255,255,.15);color:rgba(255,255,255,.9)}
-.tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.tab-fav{width:14px;height:14px;border-radius:2px;margin-right:4px;flex-shrink:0;object-fit:contain}
-.tab-x{background:transparent;border:none;color:rgba(255,255,255,.35);font-size:11px;
-  padding:0 3px;margin-left:2px;border-radius:3px;flex-shrink:0;cursor:pointer;line-height:1.5}
-.tab-x:hover{background:rgba(255,255,255,.18);color:#fff}
-#new-tab{background:transparent;border:none;color:rgba(255,255,255,.55);font-size:20px;
-  padding:0 8px;border-radius:50%;align-self:center;cursor:pointer;flex-shrink:0;line-height:1}
-#new-tab:hover{background:rgba(255,255,255,.14);color:#fff}
-#wm-btns{display:flex;align-items:stretch;height:38px;margin-left:auto}
-.wm-btn{background:transparent;border:none;width:46px;height:100%;
-  color:rgba(255,255,255,.8);font-size:13px;cursor:pointer;
-  display:flex;align-items:center;justify-content:center;transition:background .15s}
-.wm-btn:hover{background:rgba(255,255,255,.18)}
-#cls:hover{background:#E81123;color:#fff}
-#nav-row{height:44px;display:flex;align-items:center;padding:0 10px;gap:6px}
-.nav-btn{background:transparent;border:none;width:28px;height:28px;border-radius:50%;
-  font-size:16px;color:rgba(255,255,255,.7);cursor:pointer;
-  display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background .15s,color .15s}
-.nav-btn:hover{background:rgba(255,255,255,.14);color:#fff}
-#addr{flex:1;height:30px;border:1px solid rgba(255,255,255,.18);border-radius:15px;
-  padding:0 14px;font-size:13px;background:rgba(255,255,255,.10);color:#fff;outline:none;
-  transition:border-color .2s,background .2s}
-#addr::placeholder{color:rgba(255,255,255,.35)}
-#addr:focus{border-color:rgba(130,150,255,.75);background:rgba(255,255,255,.16)}
-#bm{background:transparent;border:none;width:28px;height:28px;border-radius:50%;
-  font-size:16px;color:rgba(255,255,255,.4);cursor:pointer;
-  display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background .15s,color .15s}
-#bm:hover{background:rgba(255,255,255,.13);color:#F4A460}
-#bm.bm-on{color:#F4A460}
-#badge{min-width:28px;height:22px;border-radius:11px;background:rgba(244,164,96,.10);
-  border:1px solid rgba(244,164,96,.22);color:rgba(244,164,96,.65);font-size:11px;font-weight:600;
-  display:flex;align-items:center;justify-content:center;padding:0 5px;cursor:pointer;
-  flex-shrink:0;user-select:none;transition:background .15s,color .15s}
-#badge:hover{background:rgba(244,164,96,.2);color:#F4A460}
-#dl-btn{background:transparent;border:none;width:28px;height:28px;border-radius:50%;
-  font-size:14px;color:rgba(255,255,255,.6);cursor:pointer;
-  display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background .15s,color .15s}
-#dl-btn:hover{background:rgba(255,255,255,.14);color:#fff}
-</style>
-</head>
-<body>
-<div id="tabs-row">
-  <div id="tablist"></div>
-  <button id="new-tab" title="New Tab (Ctrl+T)">+</button>
-  <div id="wm-btns">
-    <button class="wm-btn" id="min" title="Minimise">&#8212;</button>
-    <button class="wm-btn" id="max" title="Maximise/Restore">&#9633;</button>
-    <button class="wm-btn" id="cls" title="Close">&#10005;</button>
-  </div>
-</div>
-<div id="nav-row">
-  <button class="nav-btn" id="back" title="Back">&#8592;</button>
-  <button class="nav-btn" id="fwd" title="Forward">&#8594;</button>
-  <button class="nav-btn" id="reload" title="Reload">&#8635;</button>
-  <input id="addr" type="text" spellcheck="false" placeholder="Search or enter address"/>
-  <button id="bm" title="Bookmark">&#9734;</button>
-  <div id="badge" title="Blocked trackers">0</div>
-  <button id="dl-btn" title="Downloads">&#8595;</button>
-</div>
-<script>
-(function(){
-'use strict';
-var _S=window.__tbSearchURL||'https://duckduckgo.com/?q=';
-var _T={tabs:[],current:0};
-var _loaded=false,_loadQ=[];
-var _curURL='';
-var _tablist=document.getElementById('tablist');
 
-/* ── Load tab state ─────────────────────────────────────────── */
-function _load(cb){
-  if(_loaded){if(cb)cb();return;}
-  if(cb)_loadQ.push(cb);
-  if(_loadQ.length>1)return;
-  if(window.__tbInitTabs&&window.__tbInitTabs.tabs&&window.__tbInitTabs.tabs.length){
-    _T=window.__tbInitTabs;_loaded=true;
-    var q=_loadQ.splice(0);q.forEach(function(f){try{f();}catch(_){}});return;
-  }
-  window.__tbTabsCb=function(obj){
-    _T=(obj&&obj.tabs&&obj.tabs.length)?obj:{tabs:[{id:1,url:'ghost://newtab',title:'New Tab'}],current:1};
-    _loaded=true;var q=_loadQ.splice(0);q.forEach(function(f){try{f();}catch(_){}});
-  };
-  try{__tbGetTabs();}catch(e){
-    window.__tbTabsCb=null;
-    _T={tabs:[{id:1,url:'ghost://newtab',title:'New Tab'}],current:1};
-    _loaded=true;var q=_loadQ.splice(0);q.forEach(function(f){try{f();}catch(_){}});
-  }
-}
-function _save(){try{__tbSetTabs(JSON.stringify(_T));}catch(_){}}
-
-/* ── Render tabs ────────────────────────────────────────────── */
-function _render(){
-  if(!_T.tabs||!_T.tabs.length)return;
-  var kids=_tablist.children;
-  if(kids.length===_T.tabs.length){
-    for(var i=0;i<_T.tabs.length;i++){
-      var t=_T.tabs[i];var el=kids[i];
-      var wantCls=t.id===_T.current?'tab active':'tab';
-      if(el.className!==wantCls)el.className=wantCls;
-      var sp=el.querySelector('span');var ttl=t.title||'New Tab';
-      if(sp&&sp.textContent!==ttl){sp.textContent=ttl;sp.title=ttl;}
-      var fav=el.querySelector('.tab-fav');
-      if(fav){
-        var http=t.url&&(t.url.startsWith('http://')||t.url.startsWith('https://'));
-        if(http){try{var h=new URL(t.url).hostname;
-          if(fav.getAttribute('data-h')!==h){fav.setAttribute('data-h',h);
-            fav.src='https://www.google.com/s2/favicons?domain='+h+'&sz=16';
-            fav.style.display='';fav.onerror=function(){this.style.display='none';};}}
-          catch(_){fav.style.display='none';}}
-        else{fav.style.display='none';}
-      }
-    }
-    return;
-  }
-  _tablist.innerHTML='';
-  _T.tabs.forEach(function(t){
-    var el=document.createElement('div');
-    el.className=t.id===_T.current?'tab active':'tab';
-    var fav=document.createElement('img');fav.className='tab-fav';
-    if(t.url&&(t.url.startsWith('http://')||t.url.startsWith('https://'))){
-      try{var h=new URL(t.url).hostname;
-        fav.src='https://www.google.com/s2/favicons?domain='+h+'&sz=16';
-        fav.setAttribute('data-h',h);fav.onerror=function(){fav.style.display='none';};
-      }catch(_){fav.style.display='none';}
-    }else{fav.style.display='none';}
-    var sp=document.createElement('span');sp.textContent=t.title||'New Tab';sp.title=t.title||'';
-    var xb=document.createElement('button');xb.className='tab-x';xb.innerHTML='&#10005;';xb.title='Close';
-    el.appendChild(fav);el.appendChild(sp);el.appendChild(xb);
-    (function(id){
-      el.addEventListener('click',function(e){if(xb.contains(e.target))return;_switchTab(id);});
-      xb.addEventListener('click',function(e){e.stopPropagation();_closeTab(id);});
-    })(t.id);
-    _tablist.appendChild(el);
-  });
-}
-
-/* ── Navigation ─────────────────────────────────────────────── */
-function _updateCurURL(){
-  if(!_curURL)return;
-  for(var i=0;i<_T.tabs.length;i++){
-    if(_T.tabs[i].id===_T.current){_T.tabs[i].url=_curURL;break;}
-  }
-}
-function _goTo(url){
-  try{__tbGoTo(url,JSON.stringify(_T));}catch(e){console.error('[tb] __tbGoTo:',e);}
-}
-function _switchTab(id){
-  _updateCurURL();_T.current=id;_save();_render();
-  for(var i=0;i<_T.tabs.length;i++){
-    if(_T.tabs[i].id===id){var u=_T.tabs[i].url||'ghost://newtab';if(u!==_curURL)_goTo(u);return;}
-  }
-}
-
-/* ── Tab operations (called from content WebView2 via Go bindings) ── */
-window._gsNewTab=function(){
-  _load(function(){
-    _updateCurURL();
-    var mx=0;_T.tabs.forEach(function(t){if(t.id>mx)mx=t.id;});
-    var id=mx+1;_T.tabs.push({id:id,url:'ghost://newtab',title:'New Tab'});
-    _T.current=id;_save();_render();_goTo('ghost://newtab');
-  });
-};
-window._gsCloseCurrentTab=function(){_closeTab(_T.current);};
-window._gsOpenInNewTab=function(url){
-  if(!url||url.startsWith('javascript:'))return;
-  _load(function(){
-    _updateCurURL();
-    var mx=0;_T.tabs.forEach(function(t){if(t.id>mx)mx=t.id;});
-    var id=mx+1;_T.tabs.push({id:id,url:url,title:'New Tab'});
-    _T.current=id;_save();_render();_goTo(url);
-  });
-};
-function _closeTab(id){
-  if(_T.tabs.length<=1){try{__tbClose();}catch(_){}return;}
-  var idx=-1;for(var i=0;i<_T.tabs.length;i++){if(_T.tabs[i].id===id){idx=i;break;}}
-  if(idx<0)return;
-  var wa=id===_T.current;
-  _T.tabs.splice(idx,1);
-  if(wa){var ni=Math.min(idx,_T.tabs.length-1);_T.current=_T.tabs[ni].id;_save();_render();
-    _goTo(_T.tabs[ni].url||'ghost://newtab');}
-  else{_save();_render();}
-}
-
-/* ── Address bar ────────────────────────────────────────────── */
-var _addr=document.getElementById('addr');
-_addr.addEventListener('keydown',function(e){
-  if(e.key!=='Enter')return;e.preventDefault();
-  var r=_addr.value.trim();if(!r)return;
-  var u=r;
-  if(!u.match(/^https?:\/\//i)&&!u.startsWith('ghost://')){
-    if(u.indexOf('.')>=0&&u.indexOf(' ')<0){u='https://'+u;}
-    else{u=_S+encodeURIComponent(u);}
-  }
-  _load(function(){
-    _updateCurURL();
-    for(var i=0;i<_T.tabs.length;i++){if(_T.tabs[i].id===_T.current){_T.tabs[i].url=u;break;}}
-    _save();_goTo(u);
-  });
-});
-_addr.addEventListener('focus',function(){_addr.select();});
-
-/* ── Callbacks from Go ──────────────────────────────────────── */
-window._tbNavUpdate=function(url){
-  _curURL=url;_addr.value=url;
-  for(var i=0;i<_T.tabs.length;i++){if(_T.tabs[i].id===_T.current){_T.tabs[i].url=url;break;}}
-  _save();_bmUpdate();_badgeUpdate();
-};
-window._tbTitleUpdate=function(title){
-  for(var i=0;i<_T.tabs.length;i++){if(_T.tabs[i].id===_T.current){_T.tabs[i].title=title||'New Tab';break;}}
-  _render();
-};
-
-/* ── Window controls ────────────────────────────────────────── */
-function _updateMaxBtn(){
-  var b=document.getElementById('max');if(!b)return;
-  try{__tbIsMaximized().then(function(m){b.innerHTML=m?'&#10064;':'&#9633;';b.title=m?'Restore':'Maximise';});}catch(_){}
-}
-_updateMaxBtn();window.addEventListener('resize',_updateMaxBtn);
-document.getElementById('tabs-row').addEventListener('mousedown',function(e){
-  if(e.button===0&&!e.target.closest('button,.tab')){try{__tbStartDrag();}catch(_){}}
-});
-document.getElementById('min').addEventListener('click',function(){try{__tbMinimize();}catch(_){}});
-document.getElementById('max').addEventListener('click',function(){_updateMaxBtn();try{__tbMaximize();}catch(_){}});
-document.getElementById('cls').addEventListener('click',function(){try{__tbClose();}catch(_){}});
-document.getElementById('new-tab').addEventListener('click',function(){window._gsNewTab();});
-document.getElementById('back').addEventListener('click',function(){try{__tbBack();}catch(_){}});
-document.getElementById('fwd').addEventListener('click',function(){try{__tbFwd();}catch(_){}});
-document.getElementById('reload').addEventListener('click',function(){try{__tbReload();}catch(_){}});
-document.getElementById('dl-btn').addEventListener('click',function(){try{__tbToggleDownloads();}catch(_){}});
-document.getElementById('badge').addEventListener('click',function(){_goTo('ghost://privacy');});
-
-/* ── Bookmarks ──────────────────────────────────────────────── */
-var _bmEl=document.getElementById('bm');
-function _bmUpdate(){
-  var u=_curURL;
-  if(!u||u.startsWith('ghost://')||u.startsWith('data:')){
-    _bmEl.textContent='☆';_bmEl.classList.remove('bm-on');
-    _bmEl.style.opacity='0.25';_bmEl.title='Cannot bookmark internal pages';return;
-  }
-  _bmEl.style.opacity='';_bmEl.title='Bookmark (Ctrl+D)';
-  try{__tbIsBookmarked(u).then(function(yes){
-    _bmEl.textContent=yes?'★':'☆';
-    if(yes)_bmEl.classList.add('bm-on');else _bmEl.classList.remove('bm-on');
-  });}catch(_){}
-}
-window._bmToggle=function(){
-  var u=_curURL;
-  if(!u||u.startsWith('ghost://')||u.startsWith('data:'))return;
-  if(_bmEl.classList.contains('bm-on')){
-    _bmEl.textContent='☆';_bmEl.classList.remove('bm-on');
-    try{__tbRemoveBookmark(u);}catch(_){}
-  }else{
-    _bmEl.textContent='★';_bmEl.classList.add('bm-on');
-    try{__tbAddBookmark(u,u);}catch(_){}
-  }
-};
-_bmEl.addEventListener('click',window._bmToggle);
-
-/* ── Blocked count badge ────────────────────────────────────── */
-var _badgeEl=document.getElementById('badge');
-function _badgeUpdate(){
-  try{__tbGetBlockedCount().then(function(n){
-    _badgeEl.textContent=n||0;_badgeEl.title='Blocked trackers: '+(n||0);
-  });}catch(_){}
-}
-setInterval(_badgeUpdate,2000);
-
-/* ── Top-edge resize detection ──────────────────────────────── */
-document.addEventListener('mousemove',function(e){
-  if(e.clientY<8){var x=e.clientX,w=window.innerWidth;
-    document.documentElement.style.cursor=x<8?'nw-resize':x>=w-8?'ne-resize':'n-resize';
-  }else{document.documentElement.style.cursor='';}
-},true);
-document.addEventListener('mousedown',function(e){
-  if(e.button!==0||e.target.closest('button,input')||e.clientY>=8)return;
-  e.preventDefault();e.stopPropagation();
-  var x=e.clientX,w=window.innerWidth;
-  try{__tbStartResize(x<8?13:x>=w-8?14:12);}catch(_){}
-},true);
-
-/* ── Tab drag-and-drop ───────────────────────────────────────── */
-var _dg={on:false,el:null,ghost:null,fi:0,ti:0,moved:false,startX:0,pid:0};
-_tablist.addEventListener('pointerdown',function(e){
-  if(e.button!==0)return;
-  var el=e.target.closest('.tab');if(!el||e.target.closest('.tab-x'))return;
-  var kids=Array.from(_tablist.children);var fi=kids.indexOf(el);if(fi<0)return;
-  _dg.on=true;_dg.el=el;_dg.fi=fi;_dg.ti=fi;_dg.moved=false;_dg.startX=e.clientX;_dg.pid=e.pointerId;
-},true);
-_tablist.addEventListener('pointermove',function(e){
-  if(!_dg.on||!_dg.el)return;
-  if(!_dg.moved&&Math.abs(e.clientX-_dg.startX)<5)return;
-  if(!_dg.moved){
-    _dg.moved=true;_dg.el.setPointerCapture(_dg.pid);
-    var r=_dg.el.getBoundingClientRect();
-    var g=_dg.el.cloneNode(true);
-    g.style.cssText+=';position:fixed;z-index:99;opacity:.8;pointer-events:none;'+
-      'width:'+r.width+'px;left:'+(e.clientX-r.width/2)+'px;top:'+r.top+'px;margin:0';
-    document.body.appendChild(g);_dg.ghost=g;_dg.el.style.opacity='0.3';
-  }
-  if(_dg.ghost)_dg.ghost.style.left=(e.clientX-_dg.ghost.offsetWidth/2)+'px';
-  var kids=Array.from(_tablist.children);
-  for(var i=0;i<kids.length;i++){
-    if(kids[i]===_dg.el)continue;
-    var r2=kids[i].getBoundingClientRect();
-    if(e.clientX>=r2.left&&e.clientX<r2.right&&i!==_dg.ti){
-      _tablist.insertBefore(_dg.el,i<_dg.ti?kids[i]:kids[i].nextSibling||null);_dg.ti=i;break;
-    }
-  }
-},true);
-function _dgEnd(){
-  if(!_dg.on)return;
-  var moved=_dg.moved,fi=_dg.fi,ti=_dg.ti;
-  _dg.on=false;_dg.moved=false;
-  if(_dg.ghost){try{_dg.ghost.remove();}catch(_){}_dg.ghost=null;}
-  if(_dg.el){_dg.el.style.opacity='';_dg.el=null;}
-  if(moved&&fi!==ti){var t=_T.tabs.splice(fi,1)[0];_T.tabs.splice(ti,0,t);_render();_save();}
-}
-_tablist.addEventListener('pointerup',_dgEnd,true);
-_tablist.addEventListener('pointercancel',function(){
-  _dg.on=false;_dg.moved=false;
-  if(_dg.ghost){try{_dg.ghost.remove();}catch(_){}_dg.ghost=null;}
-  if(_dg.el){_dg.el.style.opacity='';_dg.el=null;}
-},true);
-
-/* ── Init ───────────────────────────────────────────────────── */
-_load(function(){_render();});
-try{__tbOnLoad();}catch(_){}
-})();
-</script>
-</body>
-</html>`
-}
-
-// setupContentView registers all content-side Go bindings and injects all
-// persistent JS scripts into wv.  Call once per content WebView2 instance
-// (the initial p.wv and every pool slot).
-func (p *WebViewPanel) setupContentView(wv webview2.WebView) {
+	p.installShortcuts(wv)
+	wv.Bind("__ghostStartResize", func(ht int) {
+		if wv != p.wv {
+			return
+		}
+		var pt win.POINT
+		win.GetCursorPos(&pt)
+		win.ReleaseCapture()
+		win.PostMessage(p.wvHWND, win.WM_NCLBUTTONDOWN, uintptr(ht), uintptr(pt.Y)<<16|uintptr(uint16(pt.X)))
+	})
+	wv.Bind("__ghostOpenInNewTab", func(raw string) {
+		if wv == p.wv {
+			p.queueCommand("open", 0, raw)
+		}
+	})
 	wv.Bind("__ghostAddBookmark", func(url, title string) {
 		_, _ = p.bookmarks.Add(url, title)
 		p.mainWindow.Synchronize(func() {
@@ -2075,106 +1307,42 @@ func (p *WebViewPanel) setupContentView(wv webview2.WebView) {
 	p.bindEventBridgeOn(wv)
 }
 
-func (p *WebViewPanel) bindEventBridgeOn(wv webview2.WebView) {
-	thisWV := wv // captured for active-tab guard
-	wv.Bind("__ghostOnNavStart", func(url string) {
-		if thisWV != p.wv {
-			return
-		}
-		if p.OnLoadStart != nil {
-			p.OnLoadStart(url)
+func (p *WebViewPanel) bindEventBridgeOn(wv *browserView) {
+	wv.Bind("__ghostPageChanged", func(raw, title string) {
+		p.pageChanged(wv, raw, title)
+	})
+	wv.Bind("__ghostOnNavStart", func(raw string) {
+		if p.wv == wv && p.OnLoadStart != nil {
+			p.OnLoadStart(raw)
 		}
 	})
-	wv.Bind("__ghostOnNavDone", func(url string) {
-		if thisWV != p.wv {
-			return
-		}
-		if p.OnLoadComplete != nil {
-			p.OnLoadComplete(url)
+	wv.Bind("__ghostOnNavDone", func(raw string) {
+		if p.wv == wv && p.OnLoadComplete != nil {
+			p.OnLoadComplete(raw)
 		}
 	})
-	wv.Bind("__ghostOnTitle", func(title string) {
-		if thisWV != p.wv {
-			return
-		}
-		if p.toolbarWv != nil {
-			titleJSON, _ := json.Marshal(title)
-			p.mainWindow.Synchronize(func() {
-				p.toolbarWv.Eval("if(typeof _tbTitleUpdate==='function')_tbTitleUpdate(" + string(titleJSON) + ")")
-			})
-		}
-		if p.OnTitleChange != nil {
-			p.OnTitleChange(title)
-		}
-	})
-	wv.Bind("__ghostOnURL", func(url string) {
-		if thisWV != p.wv {
-			return
-		}
-		// Skip data: URLs — the Navigate() method already pushed the ghost:// URL.
-		if !strings.HasPrefix(url, "data:") {
-			p.curURL = url
-			p.auditLog.record("navigate", url)
-			if p.toolbarWv != nil {
-				urlJSON, _ := json.Marshal(url)
-				p.mainWindow.Synchronize(func() {
-					p.toolbarWv.Eval("if(typeof _tbNavUpdate==='function')_tbNavUpdate(" + string(urlJSON) + ")")
-				})
-			}
-		}
-		if p.OnURLChange != nil {
-			p.OnURLChange(url)
-		}
-	})
-	wv.Bind("__ghostOnError", func(url, msg string) {
-		if thisWV != p.wv {
-			return
-		}
-		if p.OnLoadError != nil {
-			p.OnLoadError(url, msg)
-		}
-	})
-
 	wv.Init(`(function(){
-'use strict';
-function _pageURL(){return window.__ghostPageURL||window.location.href;}
+if(window!==window.top)return;
+function pageURL(){return location.protocol==='data:'?window.__ghostPageURL:location.href;}
+let lastURL,lastTitle;
+function report(){
+ const url=pageURL();
+ if(!url||(url===lastURL&&document.title===lastTitle))return;
+ lastURL=url;lastTitle=document.title;
+ window.__ghostPageChanged(url,document.title);
+}
+document.addEventListener('DOMContentLoaded',()=>{
+ report();
+ if(document.head)new MutationObserver(report).observe(document.head,{childList:true,characterData:true,subtree:true});
+});
+window.addEventListener('pageshow',report);
+window.addEventListener('load',()=>{report();window.__ghostOnNavDone(pageURL()||'');});
+window.addEventListener('hashchange',report);
+window.addEventListener('popstate',report);
 if(window.navigation){
-  window.navigation.addEventListener('navigate',function(e){
-    try{__ghostOnNavStart(e.destination.url)}catch(_){}
-  });
-  window.navigation.addEventListener('navigatesuccess',function(){
-    var u=_pageURL();
-    try{__ghostOnNavDone(u)}catch(_){}
-    try{__ghostOnURL(u)}catch(_){}
-  });
+ navigation.addEventListener('navigate',e=>window.__ghostOnNavStart(e.destination.url));
+ navigation.addEventListener('currententrychange',report);
 }
-window.addEventListener('load',function(){
-  var u=_pageURL();
-  try{__ghostOnNavDone(u)}catch(_){}
-  try{__ghostOnURL(u)}catch(_){}
-});
-function watchTitle(){
-  var t=document.querySelector('title');
-  if(!t)return;
-  try{__ghostOnTitle(document.title)}catch(_){}
-  new MutationObserver(function(){try{__ghostOnTitle(document.title)}catch(_){}})
-    .observe(t,{childList:true,characterData:true,subtree:true});
-}
-if(document.readyState==='loading'){
-  document.addEventListener('DOMContentLoaded',watchTitle);
-}else{
-  watchTitle();
-}
-['pushState','replaceState'].forEach(function(m){
-  var o=history[m];
-  history[m]=function(){
-    o.apply(this,arguments);
-    try{__ghostOnURL(_pageURL())}catch(_){}
-  };
-});
-window.addEventListener('popstate',function(){
-  try{__ghostOnURL(_pageURL())}catch(_){}
-});
 })();`)
 }
 
@@ -2265,6 +1433,15 @@ func (p *WebViewPanel) buildConfig() *profileConfig {
 }
 
 func (p *WebViewPanel) injectPolyfill() error {
+	for _, page := range p.pages {
+		if err := p.injectPolyfillOn(page); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *WebViewPanel) injectPolyfillOn(wv webview2.WebView) error {
 	cfg := p.buildConfig()
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {
@@ -2304,17 +1481,9 @@ if(_ghost.audioSeed!==0&&typeof AudioBuffer!=='undefined'){var _aGCD=AudioBuffer
 if(window.performance&&performance.now){var _oPNow=performance.now.bind(performance);performance.now=function(){return Math.floor(_oPNow()*10)/10;};}
 try{if('connection' in navigator){Object.defineProperty(navigator,'connection',{get:function(){return undefined;},configurable:false,enumerable:true});}}catch(e){}
 })();`, string(cfgJSON))
-	p.wv.Init(polyfill)
+	wv.Init(polyfill)
 	p.log.Info("polyfill injected", "profile_id", p.br.Profile().ID)
 	return nil
-}
-
-func (p *WebViewPanel) injectPolyfillOn(wv webview2.WebView) error {
-	orig := p.wv
-	p.wv = wv
-	err := p.injectPolyfill()
-	p.wv = orig
-	return err
 }
 
 func (p *WebViewPanel) subclassFrameless(hwnd win.HWND) {
@@ -2379,22 +1548,8 @@ func (p *WebViewPanel) subclassFrameless(hwnd win.HWND) {
 				return htClient
 			}
 		case wmSize:
-			r, _, _ := callWndProc.Call(origProc, h, msg, wp, lp)
-			cw := int(lp & 0xFFFF)
-			ch := int((lp >> 16) & 0xFFFF)
-			// Resize toolbar HWND to match new window width.
-			if p.toolbarHWND != 0 {
-				win.MoveWindow(p.toolbarHWND, 0, 0, int32(cw), int32(toolbarH), true)
-				win.SetWindowPos(p.toolbarHWND, win.HWND_TOP, 0, 0, 0, 0,
-					win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
-			}
-			// Content WebView2 always starts below the toolbar.
-			if p.devToolsHWND != 0 && win.IsWindowVisible(p.devToolsHWND) {
-				p.adjustDevToolsSplit(cw, ch)
-			} else {
-				p.setWebViewBounds(0, toolbarH, cw, ch)
-			}
-			return r
+			p.layout()
+			return 0
 		}
 		r, _, _ := callWndProc.Call(origProc, h, msg, wp, lp)
 		return r
@@ -2404,18 +1559,7 @@ func (p *WebViewPanel) subclassFrameless(hwnd win.HWND) {
 	setWndLongPtr.Call(uintptr(hwnd), gwlpWndProc, cb)
 }
 
-func (p *WebViewPanel) onResize() {
-	if p.wv == nil || p.mainWindow == nil {
-		return
-	}
-	b := p.mainWindow.ClientBounds()
-	if b.Width > 0 && b.Height > 0 {
-		p.log.Info("webview2 resize", "w", b.Width, "h", b.Height)
-		p.wv.SetSize(b.Width, b.Height, webview2.HintNone)
-	}
-}
-
-func (p *WebViewPanel) ForceResize() { p.onResize() }
+func (p *WebViewPanel) ForceResize() { p.layout() }
 
 // EmbedDevToolsToggle opens DevTools docked to the right of the page on the
 // first call, then toggles its visibility on subsequent calls.
@@ -2427,7 +1571,7 @@ func (p *WebViewPanel) EmbedDevToolsToggle() {
 		if win.IsWindowVisible(p.devToolsHWND) {
 			win.ShowWindow(p.devToolsHWND, win.SW_HIDE)
 			// Restore content WebView2 to fill below toolbar.
-			p.setWebViewBounds(0, toolbarH, int(cr.Right), int(cr.Bottom))
+			p.layout()
 		} else {
 			p.adjustDevToolsSplit(int(cr.Right), int(cr.Bottom))
 		}
@@ -2451,12 +1595,12 @@ func (p *WebViewPanel) EmbedDevToolsToggle() {
 	enumWindows.Call(snapCb, 0)
 	openDevToolsWindow(c)
 	p.devToolsPending = true
-	go p.awaitAndEmbedDevTools(before)
+	go p.awaitAndEmbedDevTools(before, p.wv)
 }
 
 // awaitAndEmbedDevTools polls top-level windows until the DevTools window
 // appears, then reparents it into the browser window.
-func (p *WebViewPanel) awaitAndEmbedDevTools(before map[uintptr]bool) {
+func (p *WebViewPanel) awaitAndEmbedDevTools(before map[uintptr]bool, owner *browserView) {
 	user32 := syscall.NewLazyDLL("user32.dll")
 	enumWindows := user32.NewProc("EnumWindows")
 	getWindowText := user32.NewProc("GetWindowTextW")
@@ -2490,7 +1634,7 @@ func (p *WebViewPanel) awaitAndEmbedDevTools(before map[uintptr]bool) {
 
 	p.mainWindow.Synchronize(func() {
 		p.devToolsPending = false
-		if devHWND == 0 {
+		if devHWND == 0 || p.wv != owner || owner.closed {
 			return
 		}
 		p.devToolsHWND = devHWND
@@ -2534,25 +1678,13 @@ func (p *WebViewPanel) adjustDevToolsSplit(winW, winH int) {
 		dtW = winW - 200
 	}
 	wvW := winW - dtW
+	toolbarH := p.toolbarHeight()
 	contentH := winH - toolbarH
-	p.setWebViewBounds(0, toolbarH, wvW, winH)
+	p.placePage(wvW, winH)
 	win.MoveWindow(p.devToolsHWND, int32(wvW), int32(toolbarH), int32(dtW), int32(contentH), true)
 	win.ShowWindow(p.devToolsHWND, win.SW_SHOW)
 	win.SetWindowPos(p.devToolsHWND, win.HWND_TOP, 0, 0, 0, 0,
 		win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
-}
-
-// PutBounds takes an internal w32.Rect. An unnamed struct with the same
-// fields is assignable to it and keeps layout checks at compile time.
-func (p *WebViewPanel) setWebViewBounds(left, top, right, bottom int) {
-	c := extractChromium(p.wv)
-	if c == nil || c.GetController() == nil {
-		return
-	}
-	rect := struct{ Left, Top, Right, Bottom int32 }{
-		Left: int32(left), Top: int32(top), Right: int32(right), Bottom: int32(bottom),
-	}
-	_ = c.GetController().PutBounds(rect)
 }
 
 func (p *WebViewPanel) handleGhostScheme(url string) string {

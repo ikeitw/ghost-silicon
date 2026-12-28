@@ -60,7 +60,7 @@ func TestWebViewBindings(t *testing.T) {
 	if !ok || vtbl.Type.Kind() != reflect.Pointer {
 		t.Fatal("ICoreWebView2.vtbl has changed")
 	}
-	for _, name := range []string{"OpenDevToolsWindow", "GoBack", "GoForward", "Reload", "Stop"} {
+	for _, name := range []string{"OpenDevToolsWindow", "GetBrowserProcessID", "GoBack", "GoForward", "Reload", "Stop"} {
 		fn, ok := vtbl.Type.Elem().FieldByName(name)
 		if !ok || fn.Type.Kind() != reflect.Uintptr {
 			t.Fatalf("%s binding has changed", name)

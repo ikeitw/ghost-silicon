@@ -91,8 +91,7 @@ type WebViewPanel struct {
 	closePending    bool
 	shuttingDown    bool
 	saver           *time.Timer
-	devToolsHWND    win.HWND // non-zero once DevTools is reparented into wvHWND
-	devToolsPending bool     // true while the goroutine is waiting for the DevTools HWND
+	devToolsPending *browserView
 
 	wndProcCb       uintptr // keeps subclassed WndProc callback alive (GC guard)
 	searchEngineURL string  // URL prefix for address-bar text searches
@@ -1582,83 +1581,97 @@ func (p *WebViewPanel) subclassFrameless(hwnd win.HWND) {
 
 func (p *WebViewPanel) ForceResize() { p.layout() }
 
-// EmbedDevToolsToggle opens DevTools docked to the right of the page on the
-// first call, then toggles its visibility on subsequent calls.
-// Must be called on the UI thread.
-func (p *WebViewPanel) EmbedDevToolsToggle() {
-	if p.devToolsHWND != 0 {
-		var cr win.RECT
-		win.GetClientRect(p.wvHWND, &cr)
-		if win.IsWindowVisible(p.devToolsHWND) {
-			win.ShowWindow(p.devToolsHWND, win.SW_HIDE)
-			// Restore content WebView2 to fill below toolbar.
-			p.layout()
-		} else {
-			p.adjustDevToolsSplit(int(cr.Right), int(cr.Bottom))
-		}
-		return
-	}
-	if p.devToolsPending {
-		return
-	}
-	c := extractChromium(p.wv)
-	if c == nil {
-		return
-	}
-	// Snapshot existing top-level windows so we can identify the new DevTools one.
-	before := make(map[uintptr]bool)
-	user32 := syscall.NewLazyDLL("user32.dll")
-	enumWindows := user32.NewProc("EnumWindows")
-	snapCb := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
-		before[hwnd] = true
-		return 1
-	})
-	enumWindows.Call(snapCb, 0)
-	openDevToolsWindow(c)
-	p.devToolsPending = true
-	go p.awaitAndEmbedDevTools(before, p.wv)
+func (p *WebViewPanel) hasTools(v *browserView) bool {
+	return v != nil && v.devTools != 0 && win.GetParent(v.devTools) == p.wvHWND
 }
 
-// awaitAndEmbedDevTools polls top-level windows until the DevTools window
-// appears, then reparents it into the browser window.
-func (p *WebViewPanel) awaitAndEmbedDevTools(before map[uintptr]bool, owner *browserView) {
-	user32 := syscall.NewLazyDLL("user32.dll")
-	enumWindows := user32.NewProc("EnumWindows")
-	getWindowText := user32.NewProc("GetWindowTextW")
-
-	var foundHWND uintptr
-	searchCb := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
-		if before[hwnd] {
-			return 1
+// Only consider windows belonging to this WebView2 browser process.
+func toolsWindows(pid uint32) map[win.HWND]bool {
+	out := make(map[win.HWND]bool)
+	seen := make(map[win.HWND]bool)
+	for h := win.GetWindow(win.GetDesktopWindow(), win.GW_CHILD); h != 0 && !seen[h]; h = win.GetWindow(h, win.GW_HWNDNEXT) {
+		seen[h] = true
+		var owner uint32
+		win.GetWindowThreadProcessId(h, &owner)
+		if owner == pid {
+			out[h] = true
 		}
-		buf := make([]uint16, 256)
-		getWindowText.Call(hwnd, uintptr(unsafe.Pointer(&buf[0])), 256)
-		title := syscall.UTF16ToString(buf)
-		if strings.Contains(title, "DevTools") {
-			foundHWND = hwnd
-			return 0
-		}
-		return 1
-	})
+	}
+	return out
+}
 
+func (p *WebViewPanel) EmbedDevToolsToggle() {
+	v := p.wv
+	if v == nil || v.closed {
+		return
+	}
+	if p.hasTools(v) {
+		v.toolsOpen = !v.toolsOpen
+		if !v.toolsOpen {
+			win.ShowWindow(v.devTools, win.SW_HIDE)
+		}
+		p.layout()
+		return
+	}
+	if p.devToolsPending != nil {
+		if p.devToolsPending != v {
+			v.toolsOpen = !v.toolsOpen
+		}
+		return
+	}
+	core := coreView(v.engine)
+	if core == nil {
+		return
+	}
+	var pid uint32
+	table := reflect.ValueOf(v.engine).Elem().FieldByName("webview").Elem().FieldByName("vtbl").Elem()
+	getPID := table.FieldByName("GetBrowserProcessID")
+	if getPID.Kind() != reflect.Uintptr || getPID.Uint() == 0 {
+		return
+	}
+	syscall.SyscallN(uintptr(getPID.Uint()), uintptr(core), uintptr(unsafe.Pointer(&pid)))
+	if pid == 0 {
+		return
+	}
+	before := toolsWindows(pid)
+	p.devToolsPending = v
+	openDevToolsWindow(v.engine)
+	go p.awaitAndEmbedDevTools(before, pid, v)
+}
+
+func (p *WebViewPanel) awaitAndEmbedDevTools(before map[win.HWND]bool, pid uint32, owner *browserView) {
+	getText := syscall.NewLazyDLL("user32.dll").NewProc("GetWindowTextW")
 	var devHWND win.HWND
 	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		foundHWND = 0
-		enumWindows.Call(searchCb, 0)
-		if foundHWND != 0 {
-			devHWND = win.HWND(foundHWND)
-			break
+	for devHWND == 0 && time.Now().Before(deadline) {
+		for h := range toolsWindows(pid) {
+			if before[h] {
+				continue
+			}
+			var buf [256]uint16
+			getText.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), 256)
+			if strings.Contains(syscall.UTF16ToString(buf[:]), "DevTools") {
+				devHWND = h
+				break
+			}
 		}
-		time.Sleep(100 * time.Millisecond)
+		if devHWND == 0 {
+			time.Sleep(80 * time.Millisecond)
+		}
 	}
-
 	p.mainWindow.Synchronize(func() {
-		p.devToolsPending = false
-		if devHWND == 0 || p.wv != owner || owner.closed {
+		p.devToolsPending = nil
+		defer func() {
+			if !p.shuttingDown && p.wv != owner && p.wv.toolsOpen && p.wv.devTools == 0 {
+				p.EmbedDevToolsToggle()
+			}
+		}()
+		if devHWND == 0 || p.shuttingDown || owner.closed {
 			return
 		}
-		p.devToolsHWND = devHWND
+		owner.devTools = devHWND
+		owner.toolsOpen = true
+		win.ShowWindow(devHWND, win.SW_HIDE)
 
 		// Convert from top-level to child window: add WS_CHILD, strip
 		// WS_POPUP/WS_CAPTION/WS_THICKFRAME/WS_SYSMENU so there is no title bar.
@@ -1677,9 +1690,37 @@ func (p *WebViewPanel) awaitAndEmbedDevTools(before map[uintptr]bool, owner *bro
 			win.SWP_FRAMECHANGED|win.SWP_NOMOVE|win.SWP_NOSIZE|
 				win.SWP_NOZORDER|win.SWP_NOACTIVATE)
 
-		var r win.RECT
-		win.GetClientRect(p.wvHWND, &r)
-		p.adjustDevToolsSplit(int(r.Right), int(r.Bottom))
+		if !p.hasTools(owner) {
+			win.ShowWindow(devHWND, win.SW_SHOWNA)
+			owner.devTools = 0
+			owner.toolsOpen = false
+			return
+		}
+		if p.wv == owner {
+			p.layout()
+		}
+		p.watchTools(owner, devHWND)
+	})
+}
+
+// The docked window belongs to another process. Its own close button can
+// destroy it without sending a resize message to the browser.
+func (p *WebViewPanel) watchTools(owner *browserView, hwnd win.HWND) {
+	time.AfterFunc(500*time.Millisecond, func() {
+		p.mainWindow.Synchronize(func() {
+			if p.shuttingDown || owner.closed || owner.devTools != hwnd {
+				return
+			}
+			if p.hasTools(owner) {
+				p.watchTools(owner, hwnd)
+				return
+			}
+			owner.devTools = 0
+			owner.toolsOpen = false
+			if p.wv == owner {
+				p.layout()
+			}
+		})
 	})
 }
 
@@ -1688,7 +1729,7 @@ func (p *WebViewPanel) awaitAndEmbedDevTools(before map[uintptr]bool, owner *bro
 // Must be called after go-webview2's own WM_SIZE/Resize so our PutBounds
 // overrides the auto-fill that Resize performs.
 func (p *WebViewPanel) adjustDevToolsSplit(winW, winH int) {
-	if p.devToolsHWND == 0 {
+	if p.wv.devTools == 0 {
 		return
 	}
 	dtW := winW * 2 / 5 // ~40% for DevTools, like Chrome's default
@@ -1702,9 +1743,9 @@ func (p *WebViewPanel) adjustDevToolsSplit(winW, winH int) {
 	toolbarH := p.toolbarHeight()
 	contentH := winH - toolbarH
 	p.placePage(wvW, winH)
-	win.MoveWindow(p.devToolsHWND, int32(wvW), int32(toolbarH), int32(dtW), int32(contentH), true)
-	win.ShowWindow(p.devToolsHWND, win.SW_SHOW)
-	win.SetWindowPos(p.devToolsHWND, win.HWND_TOP, 0, 0, 0, 0,
+	win.MoveWindow(p.wv.devTools, int32(wvW), int32(toolbarH), int32(dtW), int32(contentH), true)
+	win.ShowWindow(p.wv.devTools, win.SW_SHOWNA)
+	win.SetWindowPos(p.wv.devTools, win.HWND_TOP, 0, 0, 0, 0,
 		win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
 }
 

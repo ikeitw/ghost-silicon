@@ -19,6 +19,8 @@ func TestTabShortcuts(t *testing.T) {
 		{'D', true, false, false, "bookmark", 0},
 		{'R', true, false, false, "reload", 0},
 		{win.VK_F5, false, false, false, "reload", 0},
+		{win.VK_F12, false, false, false, "devtools", 0},
+		{'I', true, true, false, "devtools", 0},
 		{win.VK_TAB, true, false, false, "next", 0},
 		{win.VK_TAB, true, true, false, "previous", 0},
 		{win.VK_PRIOR, true, false, false, "previous", 0},

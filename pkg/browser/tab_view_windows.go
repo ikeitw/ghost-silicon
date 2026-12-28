@@ -25,6 +25,8 @@ type browserView struct {
 	lowMemory        bool
 	idle             *time.Timer
 	generation       uint64
+	devTools         win.HWND
+	toolsOpen        bool
 }
 
 func wrapView(host webview2.WebView, c *edge.Chromium, child win.HWND) *browserView {
@@ -155,6 +157,9 @@ func (v *browserView) Destroy() {
 		return
 	}
 	v.closed = true
+	if v.devTools != 0 && win.GetParent(v.devTools) == win.GetParent(v.child) && win.GetParent(v.child) != 0 {
+		win.PostMessage(v.devTools, win.WM_CLOSE, 0, 0)
+	}
 	if v.idle != nil {
 		v.idle.Stop()
 	}

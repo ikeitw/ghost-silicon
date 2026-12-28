@@ -140,6 +140,9 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 	case "forward":
 		p.GoForward()
 		return
+	case "devtools":
+		p.EmbedDevToolsToggle()
+		return
 	case "reload":
 		p.Reload()
 		return
@@ -184,9 +187,8 @@ func (p *WebViewPanel) activateTab(id int) error {
 
 func (p *WebViewPanel) showPage(page *browserView, focusAddress bool) {
 	if p.wv != nil && p.wv != page {
-		if p.devToolsHWND != 0 {
-			win.PostMessage(p.devToolsHWND, win.WM_CLOSE, 0, 0)
-			p.devToolsHWND = 0
+		if p.hasTools(p.wv) {
+			win.ShowWindow(p.wv.devTools, win.SW_HIDE)
 		}
 		p.backgroundPage(p.wv)
 	}
@@ -314,7 +316,7 @@ func (p *WebViewPanel) layout() {
 	// The WebView2 wrapper's internal rectangle type has these fields.
 	bounds := struct{ Left, Top, Right, Bottom int32 }{Right: r.Right, Bottom: int32(p.toolbarHeight())}
 	_ = p.toolbarWv.engine.GetController().PutBounds(bounds)
-	if p.devToolsHWND != 0 && win.IsWindowVisible(p.devToolsHWND) {
+	if p.hasTools(p.wv) && p.wv.toolsOpen {
 		p.adjustDevToolsSplit(int(r.Right), int(r.Bottom))
 	} else {
 		p.placePage(int(r.Right), int(r.Bottom))
@@ -358,6 +360,9 @@ func tabShortcut(key uint, ctrl, shift, alt bool) (string, int) {
 			}
 		}
 		return "", 0
+	}
+	if key == win.VK_F12 || (ctrl && shift && key == 'I') {
+		return "devtools", 0
 	}
 	if key == win.VK_F5 {
 		return "reload", 0

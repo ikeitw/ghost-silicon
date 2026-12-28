@@ -5,7 +5,9 @@
 package bootstrap
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -21,6 +23,17 @@ type App struct {
 	Config  *schema.Config
 	Log     *logging.Logger
 	Auditor *audit.Logger
+	owned   []io.Closer
+}
+
+// Close releases only the telemetry files opened by Run.
+func (a *App) Close() error {
+	var err error
+	for _, closer := range a.owned {
+		err = errors.Join(err, closer.Close())
+	}
+	a.owned = nil
+	return err
 }
 
 // Run loads configuration, validates it, wires telemetry, and returns an App.
@@ -61,6 +74,7 @@ func Run(opts Options) (*App, error) {
 	}
 
 	// ── 3. Wire telemetry ────────────────────────────────────────────────
+	app := &App{Config: cfg}
 	log := opts.Log
 	if log == nil {
 		log, err = logging.New(&logging.Options{
@@ -71,6 +85,7 @@ func Run(opts Options) (*App, error) {
 		if err != nil {
 			return nil, fmt.Errorf("bootstrap: init logger: %w", err)
 		}
+		app.owned = append(app.owned, log)
 	}
 
 	auditor := opts.Auditor
@@ -78,9 +93,10 @@ func Run(opts Options) (*App, error) {
 		if cfg.Telemetry.AuditFile != "" {
 			a, closer, err := audit.NewLoggerFromPath(cfg.Telemetry.AuditFile)
 			if err != nil {
+				_ = app.Close()
 				return nil, fmt.Errorf("bootstrap: init audit logger: %w", err)
 			}
-			_ = closer // lifecycle managed by App shutdown
+			app.owned = append(app.owned, closer)
 			auditor = a
 		} else {
 			auditor = audit.New(os.Stderr)
@@ -101,9 +117,7 @@ func Run(opts Options) (*App, error) {
 		"pipe", cfg.IPC.PipeName,
 	)
 
-	return &App{
-		Config:  cfg,
-		Log:     log,
-		Auditor: auditor,
-	}, nil
+	app.Log = log
+	app.Auditor = auditor
+	return app, nil
 }

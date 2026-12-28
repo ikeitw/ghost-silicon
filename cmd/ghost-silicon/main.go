@@ -90,6 +90,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("bootstrap: %w", err)
 	}
+	defer app.Close()
 
 	cfg := app.Config
 	log := app.Log

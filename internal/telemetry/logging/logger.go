@@ -13,6 +13,7 @@ import (
 // Logger is the ghost-silicon structured logger.
 type Logger struct {
 	inner *slog.Logger
+	file  *os.File
 }
 
 // New builds a Logger from the given options.
@@ -28,12 +29,13 @@ func New(opts *Options) (*Logger, error) {
 	}
 
 	writers := []io.Writer{os.Stderr}
+	var file *os.File
 	if opts.OutputFile != "" {
-		f, err := openLogFile(opts.OutputFile)
+		file, err = openLogFile(opts.OutputFile)
 		if err != nil {
 			return nil, err
 		}
-		writers = append(writers, f)
+		writers = append(writers, file)
 	}
 
 	out := io.MultiWriter(writers...)
@@ -47,7 +49,16 @@ func New(opts *Options) (*Logger, error) {
 		handler = slog.NewTextHandler(out, handlerOpts)
 	}
 
-	return &Logger{inner: slog.New(handler)}, nil
+	return &Logger{inner: slog.New(handler), file: file}, nil
+}
+
+// Close releases the optional file owned by the root logger. Child loggers
+// share the handler and do not own the file.
+func (l *Logger) Close() error {
+	if l.file == nil {
+		return nil
+	}
+	return l.file.Close()
 }
 
 // Options configures the logger.

@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 // JSONRPC version constant.
 const JSONRPCVersion = "2.0"
@@ -69,11 +72,15 @@ func (id *RequestID) MarshalJSON() ([]byte, error) {
 func (id *RequestID) UnmarshalJSON(b []byte) error {
 	var s string
 	if err := json.Unmarshal(b, &s); err == nil {
-		id.str = s
-		id.isStr = true
+		*id = RequestID{str: s, isStr: true}
 		return nil
 	}
-	return json.Unmarshal(b, &id.num)
+	var n int64
+	if err := json.Unmarshal(b, &n); err != nil {
+		return err
+	}
+	*id = RequestID{num: n}
+	return nil
 }
 
 // String returns a human-readable form of the ID.
@@ -81,5 +88,5 @@ func (id *RequestID) String() string {
 	if id.isStr {
 		return id.str
 	}
-	return json.Number(string(rune(id.num))).String()
+	return strconv.FormatInt(id.num, 10)
 }

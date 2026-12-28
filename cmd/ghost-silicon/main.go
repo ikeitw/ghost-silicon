@@ -181,9 +181,12 @@ func run() error {
 
 	lc.OnStart("ipc-bridge", func(ctx context.Context) error {
 		go func() {
-			_ = pipeListener.Serve(ctx, func(conn net.Conn) {
+			err := pipeListener.Serve(ctx, func(conn net.Conn) {
 				rpcSrv.ServeConn(ctx, conn)
 			})
+			if err != nil {
+				log.Error("pipe listener stopped", "error", err.Error())
+			}
 		}()
 		return nil
 	})
@@ -255,6 +258,7 @@ func run() error {
 		shutHandler := shutdown.NewHandler(cfg.App.ShutdownTimeout, log)
 		go func() {
 			defer close(done)
+			<-ctx.Done()
 			shutCtx, shutCancel := context.WithTimeout(
 				context.Background(), cfg.App.ShutdownTimeout)
 			defer shutCancel()

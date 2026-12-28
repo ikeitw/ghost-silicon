@@ -5,6 +5,7 @@ package jsonrpc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -44,6 +45,9 @@ func (s *Server) Register(method string, h HandlerFunc) {
 // ServeConn reads requests from conn and writes responses until the
 // connection closes or ctx is cancelled.
 func (s *Server) ServeConn(ctx context.Context, conn net.Conn) {
+	// Cancellation must also interrupt a blocked frame read.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	defer conn.Close() //nolint:errcheck
 
 	codec := protocol.NewCodec(conn)
@@ -58,7 +62,7 @@ func (s *Server) ServeConn(ctx context.Context, conn net.Conn) {
 
 		req, err := codec.ReadRequest()
 		if err != nil {
-			if err == io.EOF || isClosedConnError(err) {
+			if ctx.Err() != nil || errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
 				log.Debug("client disconnected")
 				return
 			}
@@ -136,13 +140,6 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		}
 		go s.ServeConn(ctx, conn)
 	}
-}
-
-func isClosedConnError(err error) bool {
-	if err == nil {
-		return false
-	}
-	return err.Error() == "use of closed network connection"
 }
 
 // IsRegistered reports whether method has a registered handler.

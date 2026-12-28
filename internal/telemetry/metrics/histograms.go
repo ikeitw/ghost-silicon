@@ -3,7 +3,6 @@
 package metrics
 
 import (
-	"math"
 	"sync"
 	"time"
 )
@@ -81,6 +80,3 @@ func NetworkLatency() *Histogram { return Global.Histogram(HistoNetworkLatencyMs
 
 // RendererStartDuration returns the renderer start-time histogram.
 func RendererStartDuration() *Histogram { return Global.Histogram(HistoRendererStartMs) }
-
-// ensure math is imported (used by callers that extend this package)
-var _ = math.Pi

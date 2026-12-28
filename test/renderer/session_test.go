@@ -8,20 +8,6 @@ import (
 	"ghost-silicon/pkg/renderer"
 )
 
-type mockProcess struct{ running bool }
-
-func (m *mockProcess) PID() uint32                                                { return 1234 }
-func (m *mockProcess) IsRunning() bool                                            { return m.running }
-func (m *mockProcess) Terminate() error                                           { m.running = false; return nil }
-func (m *mockProcess) Wait(_ interface{ Done() <-chan struct{} }) (uint32, error) { return 0, nil }
-
-func newTestSession(state renderer.SessionState) *renderer.Session {
-	proc := &renderer.MockProcessHandle{PIDVal: 42, Running: true}
-	s := renderer.NewSession("test-session-id", "test-profile-id", "/tmp/session", proc)
-	s.SetState(state)
-	return s
-}
-
 func TestSession_InitialState(t *testing.T) {
 	proc := renderer.NewMockProcess(42)
 	s := renderer.NewSession("s1", "p1", "/data/s1", proc)

@@ -5,8 +5,6 @@ package jobobject
 import (
 	"fmt"
 	"unsafe"
-
-	"golang.org/x/sys/windows"
 )
 
 // jobBasicAccountingInfo mirrors JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.
@@ -55,6 +53,3 @@ var (
 	procQueryInformationJobObject = modKernel32.NewProc("QueryInformationJobObject")
 	procTerminateJobObject        = modKernel32.NewProc("TerminateJobObject")
 )
-
-// ensure windows import is used
-var _ = windows.CloseHandle

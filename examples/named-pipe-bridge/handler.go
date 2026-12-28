@@ -5,7 +5,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"ghost-silicon/internal/ipc/jsonrpc"
@@ -27,14 +26,4 @@ func handlePing(_ context.Context) (any, error) {
 		Pong:      true,
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}, nil
-}
-
-// parseJSON is a helper for examples that need to print JSON results.
-func parseJSON(raw json.RawMessage) string {
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return string(raw)
-	}
-	out, _ := json.MarshalIndent(v, "  ", "  ")
-	return string(out)
 }

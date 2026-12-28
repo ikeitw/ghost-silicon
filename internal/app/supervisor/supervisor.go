@@ -9,7 +9,6 @@ import (
 
 	"ghost-silicon/internal/app/lifecycle"
 	"ghost-silicon/internal/config/schema"
-	"ghost-silicon/internal/engine/runtime"
 	"ghost-silicon/internal/ipc/jsonrpc"
 	"ghost-silicon/internal/telemetry/audit"
 	"ghost-silicon/internal/telemetry/logging"
@@ -27,7 +26,6 @@ type Supervisor struct {
 	store     identity.Store
 	bridge    *bridge.Bridge
 	rpcSrv    *jsonrpc.Server
-	rt        *runtime.Runtime
 	sessionID string
 }
 

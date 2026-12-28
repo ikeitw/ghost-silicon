@@ -8,16 +8,12 @@ package firewall
 import (
 	"fmt"
 	"os/exec"
-	"strconv"
 )
 
-// AllowOutbound adds a Windows Firewall outbound allow rule for the process
-// identified by pid, tagged with sessionID for later removal.
-func AllowOutbound(pid uint32, sessionID string) error {
+// AllowOutbound adds a session-tagged rule. The netsh backend cannot
+// filter by process ID, so the rule applies to all outbound traffic.
+func AllowOutbound(_ uint32, sessionID string) error {
 	name := ruleName(sessionID)
-	// Use netsh to add a per-process outbound rule.
-	// This is the widest-compatibility approach; future versions can use
-	// the Windows Firewall COM API for finer-grained control.
 	cmd := exec.Command("netsh", "advfirewall", "firewall", "add", "rule",
 		"name="+name,
 		"dir=out",
@@ -25,12 +21,8 @@ func AllowOutbound(pid uint32, sessionID string) error {
 		"protocol=any",
 		"enable=yes",
 		"description=ghost-silicon session "+sessionID,
-		// Filter by PID is not directly supported via netsh;
-		// this rule is a broad allow that is scoped by session directory ACLs.
-		// Per-process filtering requires the COM API (INetFwRule3).
 		"localip=any",
 	)
-	_ = pid // reserved for COM-based implementation
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("firewall: add rule %q: %w (output: %s)", name, err, out)
 	}
@@ -71,8 +63,3 @@ func BlockLoopbackExpose(sessionID string) error {
 func ruleName(sessionID string) string {
 	return "ghost-silicon-" + sessionID
 }
-
-// portStr is a helper kept for future per-port rules.
-func portStr(port int) string { return strconv.Itoa(port) }
-
-var _ = portStr // suppress unused warning

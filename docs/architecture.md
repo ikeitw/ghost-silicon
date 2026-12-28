@@ -125,6 +125,12 @@ Switching tabs hides the old window and shows the selected one. Page events
 update the owning tab even when multiple tabs have the same URL.
 `injectChromeOverlayOn` adds the context menu, find bar and download shelf.
 
+`tab_memory_windows.go` requests a lower memory target through
+`ICoreWebView2_19` after five seconds in the background. The timer checks
+the tab's generation and visibility on the UI thread before changing its
+target. The controller and document stay alive. Each page also owns its
+docked DevTools handle and remembers whether the panel was open.
+
 ### Internal pages
 
 The browser turns `ghost://` URLs into HTML data URLs. The built-in pages

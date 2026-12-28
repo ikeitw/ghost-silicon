@@ -26,6 +26,14 @@ Switching tabs keeps each page loaded with its own form contents, scroll
 position and navigation history. Drag a tab to reorder it. When the strip
 fills up, scroll over it with the mouse wheel.
 
+After five seconds in the background, a tab requests WebView2's low memory
+target. Selecting it restores the normal target before the page appears.
+This keeps the live document in memory. Savings vary with the page and
+runtime. Older runtimes without this option keep the normal target.
+
+DevTools stays with its tab. Switch back to resume inspecting the same
+page, or toggle the panel off to keep it hidden.
+
 | Action | Shortcut |
 |---|---|
 | Open a tab and focus the address bar | Ctrl+T |
@@ -37,6 +45,7 @@ fills up, scroll over it with the mouse wheel.
 | Open a link and switch to it | Ctrl+Shift+click |
 | Go back or forward | Alt+Left or Alt+Right |
 | Reload the current page | Ctrl+R or F5 |
+| Toggle DevTools for this tab | F12 or Ctrl+Shift+I |
 
 Closing the last tab closes the window. Resuming the same profile restores
 tab addresses, order and selection. Only the selected tab loads immediately.

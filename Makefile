@@ -110,8 +110,7 @@ dist: build-windows
 		configs/ghost-silicon.yaml \
 		configs/network-policy.yaml \
 		configs/sandbox-policy.yaml \
-		README.md \
-		LICENSE
+		README.md
 	@echo "→ $(DIST_DIR)/ghost-silicon-v$(VERSION)-windows-amd64.zip"
 
 # ── Helpers ────────────────────────────────────────────────────────────────────

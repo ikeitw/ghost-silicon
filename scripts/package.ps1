@@ -23,8 +23,7 @@ Compress-Archive -Force -Path @(
     "bin\ghost-silicon.exe",
     "configs\",
     "profiles\",
-    "README.md",
-    "LICENSE"
+    "README.md"
 ) -DestinationPath $ZipPath
 
 Write-Host "Package ready: $ZipPath" -ForegroundColor Green

@@ -180,4 +180,4 @@ Ghost-Silicon Supervisor
 
 ## License
 
-See [LICENSE](LICENSE).# antidetect_browser
+No project license has been specified.

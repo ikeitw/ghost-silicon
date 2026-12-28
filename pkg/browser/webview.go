@@ -1,16 +1,7 @@
 //go:build windows
 
-//
-// Architecture (HTML chrome):
-//
-//	go-webview2 top-level window (frameless, subclassed WndProc)
-//
-// The browser chrome (toolbar, tabs, address bar) is implemented as a
-// position:fixed HTML overlay injected into every page via
-// AddScriptToExecuteOnDocumentCreated.  Tab state is persisted in Go so it
-// survives page navigations.  Window resize is handled via JS edge detection
-// because WebView2's child HWND covers the entire frame, preventing the
-// WndProc WM_NCHITTEST handler from receiving border mouse events.
+// The content and toolbar run in separate WebView2 instances. Go owns tab
+// state and positions the content below the toolbar on resize.
 package browser
 
 import (
@@ -36,62 +27,42 @@ import (
 	"ghost-silicon/pkg/identity"
 )
 
-// wvBrowserSlot mirrors the first 4 words of go-webview2's unexported webview
-// struct (commit dc24628cff85) so we can access the browser interface field.
-// Layout: hwnd uintptr | mainthread uintptr | browser.itab uintptr | browser.data uintptr
-type wvBrowserSlot struct {
-	_    uintptr // hwnd
-	_    uintptr // mainthread
-	_    uintptr // browser interface: type/itab pointer
-	data uintptr // browser interface: data pointer в†’ *edge.Chromium
-}
-
-// extractChromium reads the *edge.Chromium that go-webview2 stores inside the
-// unexported webview.browser interface field.  Safe only for pinned go-webview2
+// The pinned go-webview2 version keeps its Chromium instance private.
+// Check the field type before accessing it so layout changes are harmless.
 func extractChromium(wv webview2.WebView) *edge.Chromium {
-	slot := (*wvBrowserSlot)(unsafe.Pointer(reflect.ValueOf(wv).Pointer()))
-	if slot.data == 0 {
+	v := reflect.ValueOf(wv)
+	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
 		return nil
 	}
-	return (*edge.Chromium)(unsafe.Pointer(slot.data))
+	browser := v.Elem().FieldByName("browser")
+	if browser.Kind() != reflect.Interface || browser.IsNil() {
+		return nil
+	}
+	c := browser.Elem()
+	if c.Type() != reflect.TypeFor[*edge.Chromium]() {
+		return nil
+	}
+	return (*edge.Chromium)(c.UnsafePointer())
 }
 
-// openDevToolsVtblIdx is the 0-based index of OpenDevToolsWindow in
-// ICoreWebView2's vtable, counted from iCoreWebView2Vtbl in go-webview2
-// commit dc24628cff85: 3 IUnknown slots + 48 ICoreWebView2 slots before it.
-const openDevToolsVtblIdx = uintptr(51)
-
-// openDevToolsWindow calls ICoreWebView2.OpenDevToolsWindow via direct vtable
-// invocation.  Synthetic DOM F12 events are not intercepted by WebView2 at the
-// browser level, so this is the only reliable way to open DevTools from code.
-// Must be called on the UI/WebView2 thread.
+// go-webview2 exposes no OpenDevToolsWindow wrapper. Look up the COM
+// method by name in its vtable and call it on the WebView2 thread.
 func openDevToolsWindow(c *edge.Chromium) {
 	if c == nil {
 		return
 	}
-	// Locate edge.Chromium's unexported webview *ICoreWebView2 field by name
-	// so the offset is resolved at runtime rather than hard-coded.
-	t := reflect.TypeOf(*c)
-	var wvOff uintptr
-	found := false
-	for i := 0; i < t.NumField(); i++ {
-		if t.Field(i).Name == "webview" {
-			wvOff = t.Field(i).Offset
-			found = true
-			break
-		}
-	}
-	if !found {
+	wv := reflect.ValueOf(c).Elem().FieldByName("webview")
+	if !wv.IsValid() || wv.Type() != reflect.TypeFor[*edge.ICoreWebView2]() || wv.IsNil() {
 		return
 	}
-	wvPtr := *(*uintptr)(unsafe.Pointer(uintptr(unsafe.Pointer(c)) + wvOff))
-	if wvPtr == 0 {
+	vtbl := wv.Elem().FieldByName("vtbl")
+	if vtbl.Kind() != reflect.Pointer || vtbl.IsNil() || vtbl.Elem().Kind() != reflect.Struct {
 		return
 	}
-	// vtable_ptr is the first word of the COM object; each slot is 8 bytes.
-	vtbl := *(*uintptr)(unsafe.Pointer(wvPtr))
-	fn := *(*uintptr)(unsafe.Pointer(vtbl + openDevToolsVtblIdx*8))
-	syscall.SyscallN(fn, wvPtr)
+	fn := vtbl.Elem().FieldByName("OpenDevToolsWindow")
+	if fn.Kind() == reflect.Uintptr && fn.Uint() != 0 {
+		syscall.SyscallN(uintptr(fn.Uint()), uintptr(wv.UnsafePointer()))
+	}
 }
 
 // toolbarH is the pixel height of the dedicated toolbar WebView2 window.
@@ -181,8 +152,7 @@ type profileListItem struct {
 	Active  bool   `json:"active"`
 }
 
-// NewWebViewPanel creates WebView2 as a child of mw, filling the entire
-// client area.  The browser chrome is injected as HTML.
+// NewWebViewPanel creates the content window and its child toolbar.
 func NewWebViewPanel(
 	mw *walk.MainWindow,
 	br *bridge.Bridge,
@@ -245,9 +215,7 @@ func NewWebViewPanel(
 	}
 	p.auditLog.record("start", "browser started with profile "+br.Profile().Name)
 
-	hwnd := unsafe.Pointer(uintptr(mw.Handle()))
 	wv := webview2.NewWithOptions(webview2.WebViewOptions{
-		Window:    hwnd,
 		Debug:     false,
 		DataPath:  userDataDir,
 		AutoFocus: true,
@@ -2589,106 +2557,17 @@ func (p *WebViewPanel) adjustDevToolsSplit(winW, winH int) {
 		win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
 }
 
-// setWebViewBounds calls ICoreWebView2Controller.PutBounds directly via vtable
-// so the WebView2 rendering surface occupies exactly the specified rect within
-// the parent window, rather than auto-filling the entire client area.
-//
-// PutBounds is vtable slot 6 in ICoreWebView2Controller (3 IUnknown +
-// GetIsVisible + PutIsVisible + GetBounds + PutBounds).
+// PutBounds takes an internal w32.Rect. An unnamed struct with the same
+// fields is assignable to it and keeps layout checks at compile time.
 func (p *WebViewPanel) setWebViewBounds(left, top, right, bottom int) {
-	ctrl := p.getWebViewController()
-	if ctrl == nil {
-		return
-	}
-	rect := win.RECT{
-		Left:   int32(left),
-		Top:    int32(top),
-		Right:  int32(right),
-		Bottom: int32(bottom),
-	}
-	const putBoundsVtblIdx = uintptr(6)
-	ctrlPtr := uintptr(unsafe.Pointer(ctrl))
-	vtbl := *(*uintptr)(unsafe.Pointer(ctrlPtr))
-	fn := *(*uintptr)(unsafe.Pointer(vtbl + putBoundsVtblIdx*8))
-	syscall.SyscallN(fn, ctrlPtr, uintptr(unsafe.Pointer(&rect)))
-}
-
-// getWebViewController extracts the *edge.ICoreWebView2Controller from the
-// unexported controller field of edge.Chromium using reflection.
-// setWVVisibleFor calls ICoreWebView2Controller.PutIsVisible (vtable slot 4)
-// to show or hide the WebView2 rendering surface without touching the HWND.
-func setWVVisibleFor(wv webview2.WebView, visible bool) {
-	c := extractChromium(wv)
-	if c == nil {
-		return
-	}
-	ctrl := getCtrlFor(c)
-	if ctrl == nil {
-		return
-	}
-	const putIsVisibleIdx = uintptr(4)
-	boolVal := uintptr(0)
-	if visible {
-		boolVal = 1
-	}
-	ctrlPtr := uintptr(unsafe.Pointer(ctrl))
-	vtbl := *(*uintptr)(unsafe.Pointer(ctrlPtr))
-	fn := *(*uintptr)(unsafe.Pointer(vtbl + putIsVisibleIdx*8))
-	syscall.SyscallN(fn, ctrlPtr, boolVal)
-}
-
-// setWVBoundsFor calls ICoreWebView2Controller.PutBounds on an arbitrary
-// WebView2 instance (not necessarily p.wv).
-func setWVBoundsFor(wv webview2.WebView, left, top, right, bottom int) {
-	c := extractChromium(wv)
-	if c == nil {
-		return
-	}
-	ctrl := getCtrlFor(c)
-	if ctrl == nil {
-		return
-	}
-	rect := win.RECT{Left: int32(left), Top: int32(top), Right: int32(right), Bottom: int32(bottom)}
-	const putBoundsVtblIdx = uintptr(6)
-	ctrlPtr := uintptr(unsafe.Pointer(ctrl))
-	vtbl := *(*uintptr)(unsafe.Pointer(ctrlPtr))
-	fn := *(*uintptr)(unsafe.Pointer(vtbl + putBoundsVtblIdx*8))
-	syscall.SyscallN(fn, ctrlPtr, uintptr(unsafe.Pointer(&rect)))
-}
-
-// getCtrlFor extracts the ICoreWebView2Controller from any Chromium instance.
-func getCtrlFor(c *edge.Chromium) *edge.ICoreWebView2Controller {
-	t := reflect.TypeOf(*c)
-	for i := 0; i < t.NumField(); i++ {
-		if t.Field(i).Name == "controller" {
-			off := t.Field(i).Offset
-			ptr := *(*uintptr)(unsafe.Pointer(uintptr(unsafe.Pointer(c)) + off))
-			if ptr == 0 {
-				return nil
-			}
-			return (*edge.ICoreWebView2Controller)(unsafe.Pointer(ptr))
-		}
-	}
-	return nil
-}
-
-func (p *WebViewPanel) getWebViewController() *edge.ICoreWebView2Controller {
 	c := extractChromium(p.wv)
-	if c == nil {
-		return nil
+	if c == nil || c.GetController() == nil {
+		return
 	}
-	t := reflect.TypeOf(*c)
-	for i := 0; i < t.NumField(); i++ {
-		if t.Field(i).Name == "controller" {
-			off := t.Field(i).Offset
-			ptr := *(*uintptr)(unsafe.Pointer(uintptr(unsafe.Pointer(c)) + off))
-			if ptr == 0 {
-				return nil
-			}
-			return (*edge.ICoreWebView2Controller)(unsafe.Pointer(ptr))
-		}
+	rect := struct{ Left, Top, Right, Bottom int32 }{
+		Left: int32(left), Top: int32(top), Right: int32(right), Bottom: int32(bottom),
 	}
-	return nil
+	_ = c.GetController().PutBounds(rect)
 }
 
 func (p *WebViewPanel) handleGhostScheme(url string) string {

@@ -2,26 +2,15 @@
 
 ## Default Mode: Embedded WebView2
 
-When `engine.executable` is empty (the default), Ghost-Silicon uses the
-system WebView2 runtime embedded directly via go-webview2. No separate
-renderer process is launched. The identity polyfill and HTML chrome overlay
-are injected via `AddScriptToExecuteOnDocumentCreated`.
+Leave `engine.executable` empty to use the embedded WebView2 runtime.
+The browser creates separate toolbar and content views and injects its
+profile script into the content view.
 
-This is the recommended mode. The external adapter mechanism below exists for
-advanced use cases where a separate Chromium-compatible renderer is needed.
+## External renderer support
 
-## External Renderer Mode
-
-When `engine.executable` is set, Ghost-Silicon launches that executable as a
-separate process and connects to it over the named pipe bridge.
-
-Set in `configs/ghost-silicon.yaml`:
-
-```yaml
-engine:
-  executable: "C:\\Program Files\\Chromium\\chrome.exe"
-  args: ["--disable-extensions"]
-```
+The command currently selects the mock adapter when `engine.executable` is
+set. The Windows launcher and adapter interfaces below are available for
+development. Supplying an executable path alone does not start that program.
 
 ## Adapter Interface
 
@@ -66,7 +55,7 @@ adapter.Global.Get("mock", "")
 
 ### Windows Launcher (`internal/engine/launcher`)
 
-Production adapter for external Chromium processes:
+The launcher package contains code for the following operations.
 
 1. Builds command-line args via `ArgBuilder`
 2. Builds environment block with `GS_SESSION_ID`, `GS_PROFILE_ID`, `GS_PIPE_NAME`
@@ -83,9 +72,7 @@ adapter.Global.Register("chromium", func(executable string) renderer.Adapter {
 })
 ```
 
-The supervisor selects an adapter by matching the adapter name against the
-`engine.executable` config value. Unrecognised values fall back to the mock
-adapter.
+After registering a custom adapter, select it in `cmd/ghost-silicon/main.go`.
 
 ## Command-Line Arguments (external renderer)
 
@@ -109,7 +96,6 @@ The `runtime.Runtime` supervise loop (external renderer only):
 3. Limit exceeded → return `ErrCrashLimitExceeded`
 4. Otherwise → `Restarter.WaitBeforeRestart(ctx)` (exponential backoff)
 5. Re-call `adapter.Start()` with the same `StartOptions`
-6. Uptime > 30 s since last restart → `Restarter.Reset()`
 
 Configure in `configs/ghost-silicon.yaml`:
 
@@ -121,8 +107,8 @@ engine:
 
 ## Health Monitoring (external renderer)
 
-`internal/engine/health` polls `Process.IsRunning()` every 5 seconds and
-emits status changes to a channel. The lifecycle manager drains this channel.
+`internal/engine/health` provides an optional polling monitor. The current
+entry point does not start it.
 
 Probes available:
 - `ProcessProbe` — checks `IsRunning()` directly

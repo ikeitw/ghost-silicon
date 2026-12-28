@@ -82,11 +82,11 @@ Construction (`NewWindow`) sets defaults; `Open()` does the real work:
 1. Create Walk `MainWindow`, remove `WS_CAPTION`, restore DWM shadow
 2. Hide the Walk HWND — only the WebView2 window is visible to the user
 3. Build menu bar + `Actions`
-4. Open `BookmarkStore` + `BrowsingHistoryStore` (JSON files in session dir)
+4. Open `BookmarkStore` + `BrowsingHistoryStore` (JSON files in the browser profile)
 5. Create `DownloadManager`
 6. Create `WebViewPanel` (passes `SearchEngineURL` from `WindowOptions`)
 7. Wire action callbacks (`wireActions`) and WebView event callbacks
-8. Navigate to `ghost://newtab`
+8. Restore the active tab or navigate to `ghost://newtab`
 9. `mw.Run()` — blocks until window closed
 
 `Window.Close()` is safe to call from any goroutine (posts to UI thread via
@@ -94,41 +94,28 @@ Construction (`NewWindow`) sets defaults; `Open()` does the real work:
 
 ## WebViewPanel (`pkg/browser/webview.go`)
 
-Holds the go-webview2 instance. Injections happen via
-`AddScriptToExecuteOnDocumentCreated` so they run before any page script:
+The toolbar and content each have a WebView2 instance. Go resizes the
+toolbar child window and calls `PutBounds` on the content controller.
 
-| Injection | Function | Purpose |
-|---|---|---|
-| Polyfill | `injectPolyfill()` | Override fingerprinting APIs |
-| Chrome overlay | `injectChromeOverlay()` | Tab strip, toolbar, window chrome |
-| Resize edges | `injectResizeEdges()` | JS edge detection → `__ghostStartResize` |
+| Function | Role |
+|---|---|
+| `ghostToolbarPage()` | Tab strip, navigation buttons, address bar and window controls |
+| `injectPolyfill()` | Profile values for the content page |
+| `injectChromeOverlay()` | Context menu, download shelf and find bar |
+| `injectResizeEdgesOn()` | Resize gestures near the window border |
 
-### Tab State
+### Tab state and navigation
 
-Tab state is a JSON string (`tabsJSON`) stored in Go and synced to JS:
+The toolbar reads `window.__tbInitTabs` on startup and can request state via
+`__tbGetTabs`. The `__tbSetTabs` binding updates `tabsJSON` and saves
+`tabs.json` under the active browser profile. The toolbar calls `__tbGoTo`
+for navigation. Go converts internal `ghost://` pages to HTML data URLs.
 
-```
-Go tabsJSON  ←──  __ghostSetTabs(json)  ←── JS saves on every change
-Go tabsJSON  ──►  __ghostGetTabs()       ──► JS callback via mainWindow.Synchronize
-```
+### Search engine
 
-For `ghost://` navigations, tab state is embedded directly into the page HTML
-(`window.__ghostInitTabs`) so the tab strip renders synchronously on load.
-
-### ghost:// Navigation
-
-All `ghost://` URLs are converted to `data:text/html;base64,...` by
-`ghostPageDataURL()`. JS code must use the `__ghostGoTo` binding instead of
-`location.href` — setting `location.href='ghost://...'` silently fails in WebView2.
-
-### Search Engine
-
-`_searchURL` is injected as a `%q`-quoted JS variable in `injectChromeOverlay`.
-The value comes from `WebViewPanel.searchEngineURL`, which is set from
-`WindowOptions.SearchEngineURL`, which comes from `SetupResult.SearchEngineURL`.
-
-Both the address bar handler and the context-menu "Search for..." item use
-`_searchURL` at runtime, so the search engine is never hardcoded.
+The wizard passes the selected search URL through `WindowOptions`. The
+toolbar reads `window.__tbSearchURL` for the address bar. The page context
+menu receives the same prefix as `_searchURL`.
 
 ## Lifecycle Manager (`internal/app/lifecycle`)
 
@@ -137,7 +124,7 @@ Ordered start / stop hooks:
 | Name | Registered when | Start | Stop |
 |---|---|---|---|
 | `ipc-bridge` | always | Open named pipe, begin serving conns | Close pipe listener |
-| `renderer` | `engine.executable != ""` | Start external renderer via adapter | Terminate + Wait |
+| `renderer` | `engine.executable != ""` | Start the mock adapter | Terminate + Wait |
 
 Stop hooks run LIFO (last registered = first stopped).
 

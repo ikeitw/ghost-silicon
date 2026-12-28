@@ -1,6 +1,6 @@
 # Ghost-Silicon — Feature Roadmap
 
-> Current state: multi-tab browser with HTML chrome overlay, embedded WebView2,
+> Current state: multi-tab browser with a dedicated WebView2 toolbar,
 > identity profile polyfill (OS / GPU / UA / timezone / search engine chosen at
 > launch via setup wizard), bookmarks, browsing history, download manager,
 > content blocker, DevTools, and a named-pipe IPC bridge.
@@ -12,21 +12,21 @@
 | Feature | Notes |
 |---|---|
 | Frameless window (no OS title bar) | WS_CAPTION removed, DWM shadow restored |
-| HTML chrome overlay | Tab strip, address bar, nav buttons, window controls — all HTML |
+| WebView2 toolbar | Tab strip, address bar, nav buttons, window controls — all HTML |
 | Multi-tab support | JS state persisted in Go; same-URL switch skips navigation |
 | Setup wizard | OS, GPU, browser UA, language, timezone, search engine |
 | Identity polyfill | navigator.*, screen.*, WebGL, canvas/audio/font noise |
 | Search engine choice | Address bar uses chosen engine; context-menu "Search for…" too |
 | Content blocking | Host blocklist (`blocker.go` + `blocklist.txt`) |
-| Bookmarks | Star button, BookmarkStore (JSON), per-session |
-| Browsing history | BrowsingHistoryStore (JSON), per-session |
+| Bookmarks | Star button, BookmarkStore (JSON), per browser profile |
+| Browsing history | BrowsingHistoryStore (JSON), per browser profile |
 | Download manager | DownloadManager wired to `__ghostDownloadStarted` |
 | DevTools | F12 / Ctrl+Shift+I via `ICoreWebView2.OpenDevToolsWindow` |
 | Zoom | Ctrl+=/-, zoom reset (0.25×–5×) |
 | Keyboard shortcuts | Ctrl+T, Ctrl+W, Ctrl+R, Alt+←/→, F5, F11, Ctrl+L |
-| ghost:// pages | newtab, settings (placeholder) |
+| ghost:// pages | newtab, settings, bookmarks, history, downloads, profiles, privacy, audit, network |
 | Named-pipe IPC bridge | JSON-RPC 2.0, available for external adapter use |
-| External renderer mode | engine.executable in config → separate process + crash restart |
+| Renderer test harness | Mock adapter and named-pipe client |
 
 ---
 
@@ -78,7 +78,7 @@ The `BookmarkStore` data model exists. UI is minimal.
 | Feature | What to build |
 |---|---|
 | **Settings SPA** | `ghost://settings` — General, Privacy, Network, Profiles, Advanced |
-| **Dark / light / system theme** | Toggle chrome overlay CSS; respect `prefers-color-scheme` |
+| **Dark / light / system theme** | Toggle toolbar CSS; respect `prefers-color-scheme` |
 | **Cookie policy** | Per-profile: accept all / block third-party / block all |
 | **JavaScript toggle** | Per-profile: `ICoreWebView2Settings.put_IsScriptEnabled` |
 | **Startup behaviour** | New tab / restore last session / specific URL |

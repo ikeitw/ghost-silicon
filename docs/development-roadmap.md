@@ -98,7 +98,7 @@
 - [x] go-webview2 embedded WebView2 (no separate process by default)
 - [x] Frameless window (WS_CAPTION removed, DWM shadow + rounded corners)
 - [x] WndProc subclass (WM_NCHITTEST / WM_NCCALCSIZE)
-- [x] HTML chrome overlay (position:fixed, z-index max)
+- [x] Dedicated WebView2 toolbar
   - [x] Tab strip with JS state persisted in Go
   - [x] Address bar with search engine URL (chosen at setup)
   - [x] Navigation buttons (back, forward, reload, stop, home)

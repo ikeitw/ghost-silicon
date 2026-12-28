@@ -1041,9 +1041,7 @@ window.addEventListener('keydown',function(e){
 })();`)
 }
 
-// ghostPageDataURL builds a ghost:// page, injects the current tab state as
-// window.__ghostInitTabs so _load() can restore it synchronously without the
-// async __ghostGetTabs round-trip, then returns a base64 data URL.
+// ghostPageDataURL encodes the internal page and its current tab state.
 func (p *WebViewPanel) ghostPageDataURL(url string) string {
 	html := p.ghostPageHTML(url)
 	if p.tabsJSON != "" {

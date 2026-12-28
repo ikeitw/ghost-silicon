@@ -2,7 +2,7 @@
 
 // Package browser — browser toolbar (Walk fallback).
 // Toolbar is a Walk Composite with nav buttons, address bar, and profile badge.
-// It is superseded by the HTML chrome overlay in webview.go; kept here because
+// It is superseded by the WebView2 toolbar in webview.go; kept here because
 // it communicates via callbacks and can be tested without a live WebView.
 package browser
 

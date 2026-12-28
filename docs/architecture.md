@@ -2,10 +2,9 @@
 
 ## Overview
 
-Ghost-Silicon is a Windows 11 privacy browser written in Go. It embeds the
-system WebView2 runtime (Chromium) and spoofs every fingerprinting API the
-engine exposes — hardware, screen geometry, GPU, fonts, canvas noise, audio
-noise — so websites see a controlled profile instead of real device values.
+Ghost-Silicon uses Windows WebView2 for its toolbar and content. The setup
+wizard selects the profile used for the current browser session. A script
+injected at document creation changes selected JavaScript API values.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
@@ -20,10 +19,10 @@ noise — so websites see a controlled profile instead of real device values.
 │  │  Browser Window  (Walk MainWindow + go-webview2)         │   │
 │  │                                                          │   │
 │  │  ┌────────────────────────────────────────────────────┐  │   │
-│  │  │  WebView2 controller (fills entire client area)    │  │   │
+│  │  │  WebView2 toolbar and content controllers         │  │   │
 │  │  │                                                    │  │   │
 │  │  │  ┌──────────────────────────────────────────────┐  │  │   │
-│  │  │  │  HTML Chrome Overlay  (position:fixed)       │  │  │   │
+│  │  │  │  Toolbar WebView2 (82 pixels high)           │  │  │   │
 │  │  │  │  — tab strip, address bar, nav buttons       │  │  │   │
 │  │  │  │  — window controls (min / max / close)       │  │  │   │
 │  │  │  └──────────────────────────────────────────────┘  │  │   │
@@ -65,11 +64,11 @@ main()
   │
   ├─ browser.NewWindow() + win.Open()
   │     ├─ Walk MainWindow (hidden, message-loop only)
-  │     ├─ go-webview2 instance (fills screen)
+  │     ├─ Content WebView2 below the toolbar
   │     ├─ Identity polyfill injected (AddScriptToExecuteOnDocumentCreated)
-  │     ├─ HTML chrome injected (AddScriptToExecuteOnDocumentCreated)
+  │     ├─ Toolbar WebView2 loads its own HTML
   │     ├─ ghost:// bindings registered
-  │     └─ Navigate("ghost://newtab")
+  │     └─ Navigate to the restored URL or ghost://newtab
   │
   └─ mw.Run()  ← Walk message loop, blocks until window closed
 ```
@@ -90,7 +89,7 @@ Returns a `*SetupResult{Profile *identity.Profile, SearchEngineURL string}`.
 ### Identity Profile (`pkg/identity`)
 
 Every value exposed to the browser engine flows through a `Profile` struct.
-The profile is created by the setup wizard and never changes during a session.
+The profile is created by the setup wizard and may change through profile switching or rotation.
 
 Subsections:
 - `Hardware` — platform, CPU cores, RAM, GPU vendor + renderer
@@ -113,52 +112,39 @@ Injected via `AddScriptToExecuteOnDocumentCreated`. It overrides:
 - `HTMLCanvasElement.toDataURL/toBlob/getImageData` — deterministic noise
 - `AudioContext.createAnalyser` / `getChannelData` — deterministic noise
 
-### HTML Chrome Overlay (`pkg/browser/webview.go` → `injectChromeOverlay`)
+### Toolbar and content (`pkg/browser/webview.go`)
 
-A `position:fixed` DOM subtree injected into every page at `z-index:2147483647`.
-It implements the entire browser chrome with no Win32 child-window conflicts:
+`ghostToolbarPage` renders the tab strip, address bar, navigation and window
+controls in a child WebView2. The toolbar saves tab state through
+`__tbSetTabs` and reads it through `__tbGetTabs`. Go persists the state in
+`tabs.json` under the selected browser profile.
 
-- **Tab strip** — tabs stored as JSON in Go (`WebViewPanel.tabsJSON`), synced to JS
-  via `__ghostGetTabs` / `__ghostSetTabs` bindings
-- **Address bar** — converts typed text to search queries using `_searchURL`
-  (set from the wizard's search engine choice)
-- **Navigation buttons** — back, forward, reload, stop, home
-- **Window controls** — minimize, maximize/restore, close
-- **Drag region** — `WM_NCLBUTTONDOWN` via `__ghostStartDrag`
-- **Resize edges** — JS edge-proximity detection → `__ghostStartResize`
-- **Bookmarks bar** — ☆/★ toggle wired to `BookmarkStore`
-- **Context menu** — right-click menu with search, copy, inspect, etc.
+The content controller starts below the toolbar. `injectChromeOverlay`
+adds page interactions such as the context menu, find bar and download shelf.
 
-### ghost:// Protocol
+### Internal pages
 
-Internal pages are served as `data:text/html;base64,...` URLs.
-`WebViewPanel.ghostPageDataURL(url)` generates the HTML and injects
-`window.__ghostInitTabs` so the tab strip renders synchronously on load.
-
-| URL | Purpose |
-|---|---|
-| `ghost://newtab` | New tab / home page |
-| `ghost://settings` | Settings (placeholder) |
+The browser turns `ghost://` URLs into HTML data URLs. The built-in pages
+include `newtab`, `bookmarks`, `history`, `downloads`, `privacy`, `profiles`,
+`settings`, `network` and `audit`.
 
 ### Browser Features
 
 | Feature | Implementation |
 |---|---|
-| Bookmarks | `BookmarkStore` (JSON file at `<session>/bookmarks.json`) |
-| History | `BrowsingHistoryStore` (JSON file at `<session>/history.json`) |
+| Bookmarks | `BookmarkStore` (JSON file at `<browser-profile>/bookmarks.json`) |
+| History | `BrowsingHistoryStore` (JSON file at `<browser-profile>/history.json`) |
 | Downloads | `DownloadManager` (in-memory, wired to `__ghostDownloadStarted`) |
 | Content blocking | `Blocker` (host blocklist from `pkg/browser/blocklist.txt`) |
 | DevTools | `DevToolsPanel` (F12 via `ICoreWebView2.OpenDevToolsWindow`) |
-| Zoom | `WebViewPanel.SetZoom()` → `ICoreWebView2Controller.put_ZoomFactor` |
+| Zoom | `WebViewPanel.SetZoom()` → `document.body.style.zoom` |
 
 ### IPC Bridge (`pkg/bridge`, `internal/ipc`)
 
-A named-pipe JSON-RPC server available for external renderer adapters.
-In normal embedded-WebView2 mode it starts but receives no traffic —
-the polyfill reads profile values directly from the injected script.
-
-The bridge is used when `engine.executable` is set in config, which launches
-a separate Chromium-compatible renderer process that connects via the pipe.
+The supervisor starts a JSON-RPC server on a Windows named pipe for the
+current user. The desktop browser obtains profile values directly from Go.
+The [renderer mock](../tools/renderer-mock/) can exercise the pipe in GUI
+or headless mode.
 
 ### Lifecycle Manager (`internal/app/lifecycle`)
 
@@ -168,7 +154,7 @@ run LIFO. Current hooks:
 | Name | Start | Stop |
 |---|---|---|
 | `ipc-bridge` | Open named pipe, begin serving | Close pipe listener |
-| `renderer` | Start external renderer process | Terminate + Wait |
+| `renderer` | Start mock adapter | Terminate + Wait |
 
 The `renderer` hook is registered only when `engine.executable` is non-empty.
 
@@ -177,7 +163,7 @@ The `renderer` hook is registered only when `engine.executable` is non-empty.
 ```
 cmd/ghost-silicon/           — entry point, startup sequence
 pkg/
-  browser/                   — browser window, WebView2, chrome overlay,
+  browser/                   — browser window, WebView2, toolbar,
   │                            setup wizard, bookmarks, history, downloads
   bridge/                    — profile → IPC handler wiring
   identity/                  — Profile struct, templates, store, validation

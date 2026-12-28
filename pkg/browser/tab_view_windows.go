@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"syscall"
+	"time"
 	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
@@ -21,6 +22,9 @@ type browserView struct {
 	child            win.HWND
 	handlers         map[string]reflect.Value
 	closed           bool
+	lowMemory        bool
+	idle             *time.Timer
+	generation       uint64
 }
 
 func wrapView(host webview2.WebView, c *edge.Chromium, child win.HWND) *browserView {
@@ -151,6 +155,9 @@ func (v *browserView) Destroy() {
 		return
 	}
 	v.closed = true
+	if v.idle != nil {
+		v.idle.Stop()
+	}
 	v.handlers = nil
 	v.engine.MessageCallback = nil
 	v.engine.WebResourceRequestedCallback = nil

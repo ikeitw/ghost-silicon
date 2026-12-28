@@ -71,7 +71,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		p.pages[p.tabs.Current] = page
 		if action == "background" {
 			p.tabs.Current = previous
-			_ = page.engine.Hide()
+			p.backgroundPage(page)
 		}
 		p.navigatePageOn(page, raw)
 		if action != "background" {
@@ -188,10 +188,14 @@ func (p *WebViewPanel) showPage(page *browserView, focusAddress bool) {
 			win.PostMessage(p.devToolsHWND, win.WM_CLOSE, 0, 0)
 			p.devToolsHWND = 0
 		}
-		_ = p.wv.engine.Hide()
-		win.ShowWindow(p.wv.child, win.SW_HIDE)
+		p.backgroundPage(p.wv)
 	}
 	p.wv = page
+	if page.idle != nil {
+		page.idle.Stop()
+		page.idle = nil
+		page.setLowMemory(false)
+	}
 	p.layout()
 	win.ShowWindow(page.child, win.SW_SHOWNA)
 	_ = page.engine.Show()

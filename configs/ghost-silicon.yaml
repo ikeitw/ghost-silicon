@@ -9,7 +9,7 @@ app:
 
 engine:
   executable: ""        # empty = use the embedded WebView2 renderer (default, recommended)
-  # set to a full path only to attach a separate renderer process
+  # The optional external renderer hook currently uses the mock adapter.
   args: []
   start_timeout: 30s
   crash_restart_limit: 3

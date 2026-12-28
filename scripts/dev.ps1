@@ -1,5 +1,5 @@
 # scripts/dev.ps1
-# Runs ghost-silicon in development mode with verbose logging and the mock adapter.
+# Runs ghost-silicon in development mode with verbose logging.
 # Usage: .\scripts\dev.ps1 [-Config "configs\ghost-silicon.yaml"]
 
 param(

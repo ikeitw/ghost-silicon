@@ -1,182 +1,104 @@
 # Ghost-Silicon
 
-A Go-based browser supervisor for Windows 11. Ghost-Silicon wraps a generic
-rendering engine with profile management, Windows process isolation, a local
-IPC bridge, network policy, and per-session storage isolation.
+Ghost-Silicon is a Windows browser written in Go. It uses Microsoft Edge
+WebView2 for web content and a separate WebView2 window for the tab strip
+and address bar. The setup wizard lets you create or resume a browser profile.
 
-## What it does
+## Run on Windows
 
-- **Profile management** — JSON identity profiles control hardware, navigator,
-  screen, noise, storage, and permission values exposed to the renderer.
-- **Windows process isolation** — Job Objects, restricted tokens, and
-  per-session filesystem directories isolate each renderer session.
-- **IPC bridge** — A named pipe JSON-RPC server answers renderer requests for
-  profile-backed values (CPU cores, GPU, User-Agent, canvas seeds, etc.).
-- **Network policy** — A custom `http.RoundTripper` enforces host ACLs, proxy
-  routing, DNS policy, and header sanitisation.
-- **Session storage** — Each session gets its own directory tree; cookies,
-  cache, and local data never leak between sessions.
-
-## Project layout
-
-```
-cmd/ghost-silicon/      Main entry point
-internal/               Internal packages (not importable externally)
-  app/                  Bootstrap, lifecycle, supervisor, shutdown
-  config/               YAML loader, schema, validation, defaults
-  engine/               Renderer adapter, launcher, health monitoring
-  ipc/                  Named pipe server, WebSocket, JSON-RPC, messages
-  platform/windows/     Job Objects, tokens, firewall, filesystem, registry
-  policy/               Network, storage, JavaScript, permissions, sandbox
-  telemetry/            Logging, metrics, tracing, audit
-pkg/                    Public packages
-  identity/             Profile model, validation, store, generator, rotation
-  bridge/               IPC bridge handlers — profile → renderer values
-  network/              Custom transport, dialer, resolver, proxy, TLS
-  renderer/             Adapter interface, session, events, errors
-  sandbox/              Cross-platform sandbox interface + Windows backend
-  storage/              Profile store, session store, cache, cookies
-  security/             DPAPI, keyring, isolation checks, safe defaults
-  api/                  Local HTTP control API (optional)
-  version/              Build version info
-profiles/               Built-in profile JSON files
-configs/                YAML configuration files
-tools/                  Developer tooling
-  profile-inspector/    Read and validate profile files
-  sandbox-checker/      Check Windows isolation prerequisites
-  network-debugger/     Test the network transport layer
-  renderer-mock/        Simulate a renderer connecting over the pipe
-  windows-env-checker/  Verify the Windows 11 environment
-```
-
-## Requirements
-
-- **Windows 11** (build 22000+) for full isolation support
-- **Go 1.22** or later
-- A Chromium-compatible renderer binary (configure in `configs/ghost-silicon.yaml`)
-
-## Quick start
-
-### 1. Configure
-
-Copy and edit the main config file:
-
-```yaml
-# configs/ghost-silicon.yaml
-engine:
-  executable: "C:\\path\\to\\your\\renderer.exe"
-```
-
-### 2. Build
+Use Windows 11 on amd64 with Go 1.22 or later and the WebView2 Runtime.
+Run these commands in PowerShell from the repository root.
 
 ```powershell
 .\scripts\build.ps1
+.\bin\ghost-silicon.exe -version
+.\bin\ghost-silicon.exe
 ```
 
-Or with `make`:
+For development, `.\scripts\dev.ps1` runs the browser with debug logging.
+The Windows manifest is already embedded in the checked-in resource object.
+After changing the manifest, regenerate the object with
+`go generate ./cmd/ghost-silicon` using MinGW's `windres`.
 
-```bash
-make build-windows
-```
+## Configuration and data
 
-### 3. Run
+The browser looks for `configs\ghost-silicon.yaml` beside the executable,
+then one directory up. It next checks `%APPDATA%\ghost-silicon\ghost-silicon.yaml`
+and otherwise uses built-in defaults. Use `-config` to choose a file explicitly.
 
 ```powershell
-.\bin\ghost-silicon.exe -config configs\ghost-silicon.yaml
+.\bin\ghost-silicon.exe -config .\configs\ghost-silicon.yaml
 ```
 
-Development mode (verbose logging, no binary needed):
+[Environment overrides](internal/config/loader/env.go) apply after YAML.
+The default data directory is `%APPDATA%\ghost-silicon`. Set `GS_DATA_DIR`
+to use a separate directory for testing.
+
+| Directory under the data root | Contents |
+| --- | --- |
+| `browser-profiles\` | Named accounts, WebView2 data, tabs, bookmarks and history |
+| `profiles\` | Identity profiles used by the supervisor |
+| `sessions\` | Per-launch working directories |
+
+The [sample profiles](profiles/) include desktop, laptop, mobile and hardened
+templates. Resuming a named browser profile reuses its cookies and local storage.
+
+## Check the IPC bridge
+
+Run the supervisor without opening the GUI in one PowerShell terminal.
 
 ```powershell
-.\scripts\dev.ps1
+.\bin\ghost-silicon.exe -headless
 ```
 
-## Profiles
+In another terminal under the same Windows account, run the mock client.
 
-Profiles are JSON files in the `profiles/` directory. Built-in templates:
-
-| Template              | Description                              |
-|-----------------------|------------------------------------------|
-| `windows11-desktop`   | 8-core, RTX 3060, 1920×1080             |
-| `windows11-laptop`    | 4-core, Intel UHD, 1366×768             |
-| `mobile-like`         | Touch-enabled, 390×844, 3× DPI          |
-| `hardened`            | Privacy-maximised, all storage disabled  |
-
-Generate a new randomised profile:
-
-```go
-gen := identity.NewGenerator(0)
-p   := gen.Generate(nil)
+```powershell
+go run ./tools/renderer-mock -requests 1
 ```
 
-## Testing
+The client calls the JSON-RPC methods over the configured named pipe.
+Press Ctrl+C in the supervisor terminal to stop it. Use different
+`GS_PIPE_NAME` values for simultaneous supervisor instances.
+
+## Test and package
 
 ```powershell
 .\scripts\test.ps1
+.\scripts\test.ps1 -Cover
+.\scripts\test.ps1 -Race
+.\scripts\lint.ps1
+.\scripts\package.ps1
 ```
 
-Or:
+The race detector requires a C compiler compatible with Go on Windows.
+Lint runs `go vet` and uses Staticcheck when available. Packaging creates a
+ZIP under `dist\` with the executable, configuration, profiles and README.
 
-```bash
-make test
-```
-
-Windows-specific tests (Job Objects, tokens, firewall):
+With GNU Make and a POSIX shell, `make build-windows` cross-compiles the
+Windows executable. `make tools` builds the five Windows developer tools.
 
 ```powershell
-go test .\test\windows\... -v
+go run ./tools/profile-inspector --validate --consistency --dir profiles
+go run ./tools/network-debugger https://example.com
+go run ./tools/sandbox-checker
+go run ./tools/windows-env-checker
 ```
 
-## Developer tools
+## Implementation scope
 
-```powershell
-# Inspect a profile
-.\bin\profile-inspector.exe profiles\default.profile.json --validate --consistency
+- The GUI uses the embedded renderer. Leave `engine.executable` empty.
+  A nonempty value currently selects the mock adapter in the entry point.
+- The repository includes network policy, process isolation and HTTP API
+  packages. The desktop entry point does not route WebView2 traffic through
+  the Go HTTP transport, launch WebView2 with the external launcher, or
+  start the control API.
+- The Windows service wrapper handles service commands only. The Linux
+  container definitions are experimental and cannot build the current
+  Windows-only entry point.
 
-# Check Windows isolation prerequisites
-.\bin\sandbox-checker.exe
-
-# Test the network transport
-.\bin\network-debugger.exe https://example.com
-
-# Check Windows 11 environment
-.\bin\windows-env-checker.exe
-```
-
-## Configuration reference
-
-See `configs/ghost-silicon.yaml` for all available options with comments.
-Key sections:
-
-- `engine` — renderer binary path and restart policy
-- `identity` — profile directory, auto-generation, rotation policy
-- `network` — proxy, DNS, timeouts, host ACL rules
-- `sandbox` — Job Object, token, integrity level, memory/CPU caps
-- `ipc` — named pipe name, optional WebSocket endpoint
-- `telemetry` — log level, format, audit file
-- `api` — optional local HTTP control API (disabled by default)
-
-## Architecture
-
-```
-Ghost-Silicon Supervisor
-│
-├── Loads Profile (from profiles/ or auto-generates)
-├── Creates Session (random ID, isolated directory tree)
-│
-├── Starts IPC Bridge (Named Pipe → JSON-RPC server)
-│   └── Answers renderer requests with profile-backed values
-│
-├── Launches Renderer Process
-│   ├── Windows Job Object (kill-on-close, memory/CPU limits)
-│   ├── Restricted token (medium integrity, stripped privileges)
-│   └── Per-session user-data-dir
-│
-└── Network Layer (all renderer HTTP traffic)
-    ├── Custom RoundTripper with host ACL
-    ├── Proxy support (HTTP, HTTPS, SOCKS5)
-    └── Header policy (strip internal headers, inject Accept-Language)
-```
+See the [architecture](docs/architecture.md), [startup sequence](docs/supervisor-design.md),
+[profile format](docs/profile-format.md) and [examples](examples/).
 
 ## License
 

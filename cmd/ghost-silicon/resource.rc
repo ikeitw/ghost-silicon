@@ -1,6 +1,5 @@
 // cmd/ghost-silicon/resource.rc
-// Embeds the application manifest and sets the executable icon.
-// The go generate line below compiles this with windres (part of MSYS2/MinGW).
+// Run go generate ./cmd/ghost-silicon with windres to embed the manifest.
 
 #include <windows.h>
 

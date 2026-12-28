@@ -549,24 +549,32 @@ function _showCtx(e){
 document.addEventListener('contextmenu',function(e){e.preventDefault();_showCtx(e);},true);
 document.addEventListener('click',function(e){if(_cm&&!_cm.contains(e.target))_cm.style.display='none';},true);
 
-(function(){
-  var _wo=window.open;
-  window.open=function(url,name,feat){
-    if(url&&typeof url==='string'&&!url.startsWith('javascript:')){
-      try{__ghostOpenInNewTab(url);}catch(_){}return window;
+const originalOpen=window.open;
+window.open=function(url,target,features){
+  const name=String(target||'_blank').toLowerCase();
+  if(url && !['_self','_parent','_top'].includes(name)){
+    let dest;
+    try{dest=new URL(url,document.baseURI);}catch(_){}
+    if(dest && /^https?:$/.test(dest.protocol)){
+      __ghostOpenInNewTab(dest.href);
+      return null;
     }
-    return _wo?_wo.apply(this,arguments):null;
-  };
-})();
-document.addEventListener('click',function(e){
-  var a=e.target.closest('a[target]');
-  if(!a||!a.href)return;
-  var t=(a.getAttribute('target')||'').toLowerCase();
-  if(t!=='_blank'&&t!=='_new'&&t!=='blank')return;
-  try{if(new URL(a.href).pathname===location.pathname&&a.href.includes('#'))return;}catch(_){}
-  e.preventDefault();e.stopPropagation();
-  try{__ghostOpenInNewTab(a.href);}catch(_){}
-},true);
+  }
+  return originalOpen.apply(this,arguments);
+};
+function openLink(e){
+  if(e.defaultPrevented || e.altKey || e.button>1)return;
+  const a=e.target.closest('a[href]:not([download])');
+  if(!a || !/^https?:$/.test(a.protocol))return;
+  const modified=e.button===1||e.ctrlKey||e.metaKey;
+  if(!modified && !['_blank','_new','blank'].includes(a.target.toLowerCase()))return;
+  e.preventDefault();
+  e.stopPropagation();
+  if(modified&&!e.shiftKey)__ghostOpenBackground(a.href);
+  else __ghostOpenInNewTab(a.href);
+}
+document.addEventListener('click',openLink,true);
+document.addEventListener('auxclick',openLink,true);
 
 document.addEventListener('click',function(e){
   var a=e.target.closest('a[download]');
@@ -1138,6 +1146,11 @@ func (p *WebViewPanel) setupContentView(wv *browserView) {
 	wv.Bind("__ghostOpenInNewTab", func(raw string) {
 		if wv == p.wv {
 			p.queueCommand("open", 0, raw)
+		}
+	})
+	wv.Bind("__ghostOpenBackground", func(raw string) {
+		if wv == p.wv {
+			p.queueCommand("background", 0, raw)
 		}
 	})
 	wv.Bind("__ghostAddBookmark", func(url, title string) {

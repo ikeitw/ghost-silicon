@@ -42,6 +42,23 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 	}
 	var err error
 	switch action {
+	case "background":
+		raw := tabURL(value)
+		if raw == "" {
+			return
+		}
+		page, openErr := p.newPage()
+		if openErr != nil {
+			p.log.Warn("open background tab", "error", openErr.Error())
+			return
+		}
+		previous := p.tabs.Current
+		p.tabs.open(raw)
+		p.pages[p.tabs.Current] = page
+		p.tabs.Current = previous
+		_ = page.engine.Hide()
+		page.Navigate(raw)
+		p.renderTabs(false)
 	case "new", "open":
 		raw := defaultHomeURL
 		if action == "open" {

@@ -58,7 +58,7 @@ func BuildTransport(cfg *schema.Config, log *logging.Logger) (*network.Transport
 
 // LogAuditEvent emits an application-start audit event.
 func LogAuditEvent(a *audit.Logger, cfg *schema.Config) {
-	a.Info(audit.EventConfigLoaded, "bootstrap",
+	a.Info(audit.EventConfigLoaded, "bootstrap", "config loaded",
 		"data_dir", cfg.App.DataDir,
 		"engine", cfg.Engine.Executable,
 	)

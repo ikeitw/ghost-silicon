@@ -67,7 +67,7 @@ func (s *Supervisor) Init(ctx context.Context) error {
 		logging.FieldSessionID, s.sessionID,
 	)
 
-	s.auditor.Info(audit.EventSessionStarted, "supervisor",
+	s.auditor.Info(audit.EventSessionStarted, "supervisor", "session started",
 		"session_id", s.sessionID,
 		"profile_id", s.profile.ID,
 	)
@@ -90,7 +90,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		s.log.Warn("shutdown error", logging.FieldError, err.Error())
 	}
 
-	s.auditor.Info(audit.EventSessionStopped, "supervisor",
+	s.auditor.Info(audit.EventSessionStopped, "supervisor", "session stopped",
 		"session_id", s.sessionID,
 	)
 	return nil
@@ -110,7 +110,7 @@ func (s *Supervisor) loadProfile(_ context.Context) error {
 		p, err := s.store.Load(s.cfg.Identity.DefaultProfile)
 		if err == nil {
 			s.profile = p
-			s.auditor.Info(audit.EventProfileLoaded, "supervisor",
+			s.auditor.Info(audit.EventProfileLoaded, "supervisor", "profile loaded",
 				"profile_id", p.ID, "profile_name", p.Name,
 			)
 			return nil
@@ -139,7 +139,7 @@ func (s *Supervisor) loadProfile(_ context.Context) error {
 				logging.FieldError, err.Error())
 		}
 		s.profile = p
-		s.auditor.Info(audit.EventProfileLoaded, "supervisor",
+		s.auditor.Info(audit.EventProfileLoaded, "supervisor", "profile loaded",
 			"profile_id", p.ID, "auto_generated", "true",
 		)
 		return nil

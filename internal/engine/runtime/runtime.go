@@ -59,7 +59,7 @@ func (r *Runtime) Start(ctx context.Context, opts renderer.StartOptions) error {
 	r.session.SetState(renderer.StateReady)
 	r.state.Set(StateRunning)
 
-	r.auditor.Info(audit.EventRendererStarted, "runtime",
+	r.auditor.Info(audit.EventRendererStarted, "runtime", "renderer started",
 		"session_id", opts.SessionID,
 		"pid", fmt.Sprintf("%d", proc.PID()),
 	)
@@ -80,7 +80,7 @@ func (r *Runtime) supervise(ctx context.Context, opts renderer.StartOptions) err
 		}
 
 		r.session.RecordCrash()
-		r.auditor.Info(audit.EventRendererCrashed, "runtime",
+		r.auditor.Info(audit.EventRendererCrashed, "runtime", "renderer crashed",
 			"exit_code", fmt.Sprintf("%d", exitCode),
 		)
 
@@ -119,7 +119,7 @@ func (r *Runtime) Stop(timeout time.Duration) error {
 	_, _ = r.session.Process().Wait(ctx)
 	r.session.SetState(renderer.StateStopped)
 	r.state.Set(StateStopped)
-	r.auditor.Info(audit.EventRendererStopped, "runtime", "session_id", r.session.ID())
+	r.auditor.Info(audit.EventRendererStopped, "runtime", "renderer stopped", "session_id", r.session.ID())
 	return nil
 }
 

@@ -26,6 +26,12 @@ type browserView struct {
 func wrapView(host webview2.WebView, c *edge.Chromium, child win.HWND) *browserView {
 	v := &browserView{WebView: host, engine: c, child: child, handlers: make(map[string]reflect.Value)}
 	c.MessageCallback = v.receive
+	if child == 0 {
+		// Browser zoom must never scale or clip the controls above the page.
+		if settings, err := c.GetSettings(); err == nil && settings != nil {
+			_ = settings.PutIsZoomControlEnabled(false)
+		}
+	}
 	c.Init(`(function(){
  if (window !== window.top) return;
  const pending = new Map();

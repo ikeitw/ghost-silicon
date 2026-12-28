@@ -9,14 +9,12 @@ html,body{width:100%;height:82px;overflow:hidden;
 #tabs-row{height:38px;display:flex;align-items:flex-end;padding:0 0 0 8px;overflow:hidden}
 #tablist{display:flex;align-items:flex-end;gap:2px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;min-width:0;touch-action:none}
 #tablist::-webkit-scrollbar{display:none}
-#tablist .tab{flex:0 1 176px;min-width:92px;width:176px}
 .tab.dragging{opacity:.45}
 .tab.drop-left{box-shadow:inset 3px 0 #f4a460}
 .tab.drop-right{box-shadow:inset -3px 0 #f4a460}
-#wm-btns{flex-shrink:0}
 .tab{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.12);border-bottom:none;
   border-radius:8px 8px 0 0;padding:0 4px 0 10px;height:30px;display:flex;align-items:center;
-  font-size:12px;color:rgba(255,255,255,.6);max-width:180px;min-width:80px;cursor:pointer;flex-shrink:0;
+  font-size:12px;color:rgba(255,255,255,.6);flex:0 1 176px;min-width:92px;width:176px;cursor:pointer;
   transition:background .18s,color .18s}
 .tab.active{background:rgba(255,255,255,.2);color:#fff;border-color:rgba(255,255,255,.28)}
 .tab:hover:not(.active){background:rgba(255,255,255,.15);color:rgba(255,255,255,.9)}
@@ -28,7 +26,7 @@ html,body{width:100%;height:82px;overflow:hidden;
 #new-tab{background:transparent;border:none;color:rgba(255,255,255,.55);font-size:20px;
   padding:0 8px;border-radius:50%;align-self:center;cursor:pointer;flex-shrink:0;line-height:1}
 #new-tab:hover{background:rgba(255,255,255,.14);color:#fff}
-#wm-btns{display:flex;align-items:stretch;height:38px;margin-left:auto}
+#wm-btns{display:flex;align-items:stretch;height:38px;margin-left:auto;flex-shrink:0}
 .wm-btn{background:transparent;border:none;width:46px;height:100%;
   color:rgba(255,255,255,.8);font-size:13px;cursor:pointer;
   display:flex;align-items:center;justify-content:center;transition:background .15s}
@@ -62,7 +60,7 @@ html,body{width:100%;height:82px;overflow:hidden;
 </head>
 <body>
 <div id="tabs-row">
-  <div id="tablist"></div>
+  <div id="tablist" role="tablist" aria-label="Browser tabs"></div>
   <button id="new-tab" title="New Tab (Ctrl+T)">+</button>
   <div id="wm-btns">
     <button class="wm-btn" id="min" title="Minimise">&#8212;</button>
@@ -148,6 +146,7 @@ window._tbRender=function(state,focus){
     }
   });
   if(previous!==current||focus)editing=false;
+  if(previous!==current&&!focus)addr.blur();
   if(currentURL!==active.url || previous!==current || focus){
     currentURL=active.url;
     if(!editing)displayURL();
@@ -171,6 +170,7 @@ addr.addEventListener('keydown',e=>{
       (text.includes('.')&&!/\s/.test(text)?'https://'+text:searchURL+encodeURIComponent(text));
   }
   editing=false;
+  addr.blur();
   command('navigate',current,url);
 });
 window._tbFocus=focusAddress;
@@ -200,20 +200,24 @@ document.getElementById('badge').addEventListener('click',function(){command("na
 
 /* ── Bookmarks ──────────────────────────────────────────────── */
 var _bmEl=document.getElementById('bm');
+let bookmarkRequest=0;
 function _bmUpdate(){
+  const request=++bookmarkRequest;
   var u=currentURL;
+  _bmEl.textContent='☆';
+  _bmEl.classList.remove('bm-on');
   if(!u||u.startsWith('ghost://')||u.startsWith('data:')){
-    _bmEl.textContent='☆';_bmEl.classList.remove('bm-on');
     _bmEl.style.opacity='0.25';_bmEl.title='Cannot bookmark internal pages';return;
   }
   _bmEl.style.opacity='';_bmEl.title='Bookmark (Ctrl+D)';
   try{__tbIsBookmarked(u).then(function(yes){
-    if(u!==currentURL)return;
+    if(request!==bookmarkRequest||u!==currentURL)return;
     _bmEl.textContent=yes?'★':'☆';
     if(yes)_bmEl.classList.add('bm-on');else _bmEl.classList.remove('bm-on');
   });}catch(_){}
 }
 window._bmToggle=function(){
+  ++bookmarkRequest;
   var u=currentURL;
   if(!u||u.startsWith('ghost://')||u.startsWith('data:'))return;
   if(_bmEl.classList.contains('bm-on')){
@@ -221,7 +225,7 @@ window._bmToggle=function(){
     try{__tbRemoveBookmark(u);}catch(_){}
   }else{
     _bmEl.textContent='★';_bmEl.classList.add('bm-on');
-    try{__tbAddBookmark(u,u);}catch(_){}
+    try{__tbAddBookmark(u,nodes.get(current)?.querySelector('span').textContent||u);}catch(_){}
   }
 };
 _bmEl.addEventListener('click',window._bmToggle);

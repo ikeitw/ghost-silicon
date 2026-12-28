@@ -224,6 +224,7 @@ func NewWebViewPanel(
 	if engine == nil {
 		return nil, fmt.Errorf("cannot create WebView2 toolbar")
 	}
+	host.SetSize(420, 230, webview2.HintMin)
 	p.toolbarWv = wrapView(host, engine, 0)
 	wvHWND := win.HWND(uintptr(host.Window()))
 	p.wvHWND = wvHWND

@@ -146,8 +146,10 @@ addr.addEventListener('keydown',e=>{
   if(e.key==='Escape'){editing=false;displayURL();addr.select();return;}
   if(e.key!=='Enter'||e.isComposing)return;
   e.preventDefault();
-  const text=addr.value.trim();
-  if(!text)return;
+  window._tbSubmit(addr.value.trim(),current);
+});
+window._tbSubmit=function(text,id){
+  if(!text||id!==current)return;
   let url=text;
   if(!/^(https?|ghost):\/\//i.test(text)){
     url=/^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(text)?'http://'+text:
@@ -156,7 +158,7 @@ addr.addEventListener('keydown',e=>{
   editing=false;
   addr.blur();
   command('navigate',current,url);
-});
+};
 window._tbFocus=focusAddress;
 window.addEventListener('resize',revealActive);
 list.addEventListener('wheel',e=>{

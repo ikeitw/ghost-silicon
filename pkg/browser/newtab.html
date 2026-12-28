@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ghost://newtab</title>
+<script>window.__ghostPageURL='ghost://newtab';</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;color:#eef6ff;font:14px 'Segoe UI',system-ui,sans-serif;
+ background:radial-gradient(ellipse at 18% 0%,#153337,transparent 58%),radial-gradient(ellipse at 100% 100%,#1d2845,transparent 61%),#0e131c}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(#94e4ee26 .8px,transparent 1px) 0 0/24px 24px;mask-image:linear-gradient(145deg,black,transparent 54%,#0007)}
+main{position:relative;width:min(590px,88vw);padding:30px 0 12vh;text-align:center}
+svg{width:21px;height:21px;flex:none}
+h1{display:flex;justify-content:center;align-items:center;gap:12px;font-size:clamp(24px,5vw,39px);line-height:1;font-weight:600;letter-spacing:-.045em;margin:0 0 34px}
+h1 svg{color:#71e5cb;width:1.35em;height:1.35em;filter:drop-shadow(0 0 16px #71e5cb35)}
+form{display:flex;align-items:center;gap:14px;padding:8px 9px 8px 19px;border-radius:17px;border:1px solid #ffffff24;background:#202936;box-shadow:0 12px 35px #02060e40;color:#a6b6c8;transition:border-color .15s,box-shadow .15s}
+form:focus-within{border-color:#71e5cb;box-shadow:0 0 0 4px #71e5cb15}
+input{flex:1;min-width:0;background:none;color:white;border:0;outline:none;font:inherit;font-size:16px}
+input::placeholder{color:#acb9cb}
+button{color:inherit;border:none;cursor:pointer;background:none;font:inherit;display:grid;place-items:center;transition:background .16s,transform .16s}
+button:focus-visible{outline:2px solid #71e5cb;outline-offset:3px}
+form button{width:39px;height:39px;border-radius:11px;background:#71e5cb;color:#102423}
+form button:hover{background:#a2f6e2}
+nav{display:flex;justify-content:center;gap:clamp(4px,2vw,16px);margin-top:24px;flex-wrap:wrap}
+nav button{width:86px;padding:10px 0;gap:9px;color:#c5d0df;font-size:12px;border-radius:13px}
+nav svg{background:#ffffff0b;border:1px solid #ffffff12;border-radius:14px;padding:12px;width:46px;height:46px;color:#99ebda}
+nav button:hover{background:#ffffff09;transform:translateY(-2px);color:white}
+@media(max-height:400px){main{padding:10px 0}h1,nav{margin:8px 0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;transform:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10a8 8 0 1 1 16 0v10l-4-3-4 3-4-3z M9 10v2m6-2v2"/></svg>Ghost-Silicon</h1>
+<form>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6"/></svg>
+  <input type="text" placeholder="Search or enter an address" aria-label="Search or enter an address" autocomplete="off" required>
+  <button aria-label="Go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+</form>
+<nav aria-label="Browser pages">
+  <button data-page="bookmarks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Bookmarks</button>
+  <button data-page="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l3 2"/></svg>History</button>
+  <button data-page="downloads"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Downloads</button>
+  <button data-page="privacy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M9 11l2 2 4-4"/></svg>Privacy</button>
+  <button data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 0 1 6 0"/></svg>Settings</button>
+</nav>
+</main>
+<script>
+document.querySelector('form').onsubmit=e=>{
+  e.preventDefault();
+  const text=document.querySelector('input').value.trim();
+  if(text)window.__ghostStart(text);
+};
+for(const button of document.querySelectorAll('nav button')){
+  button.onclick=()=>window.__ghostStart('ghost://'+button.dataset.page);
+}
+</script>
+</body>
+</html>

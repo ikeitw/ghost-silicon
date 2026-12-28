@@ -658,34 +658,7 @@ func (p *WebViewPanel) ghostPageHTML(url string) string {
 		return p.ghostAuditPage()
 	}
 
-	var body string
-	switch page {
-	case "newtab", "":
-		body = "<h2>Ghost-Silicon</h2><p style=\"margin-top:10px;opacity:.7\">Type an address above and press Enter.</p>"
-	default:
-		body = "<h2>" + page + "</h2><p>Page not found.</p>"
-	}
-
-	const tmpl = `<!DOCTYPE html><html><head>
-<meta charset="utf-8"><title>ghost://GSPAGE</title>
-<script>window.__ghostPageURL='ghost://GSPAGE';</script>
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Segoe UI',system-ui,sans-serif;
-  background:linear-gradient(160deg,#1a0a0a 0%,#0d0d30 50%,#050a28 100%);
-  color:#E8E8F4;height:100vh;overflow:hidden}
-#content{min-height:100vh;display:flex;align-items:center;
-  justify-content:center;text-align:center;padding:20px}
-#content h2{font-size:2rem;font-weight:700;
-  background:linear-gradient(90deg,#F4A460,#A080FF);
-  -webkit-background-clip:text;-webkit-text-fill-color:transparent}
-</style></head><body>
-<div id="content">GSBODY</div>
-</body></html>`
-
-	html := strings.ReplaceAll(tmpl, "GSPAGE", page)
-	html = strings.ReplaceAll(html, "GSBODY", body)
-	return html
+	return newTabHTML
 }
 
 // InitialURL is the validated address of the selected tab.
@@ -697,9 +670,9 @@ func ghostPageBase(page, extraCSS, bodyContent string) string {
 <script>window.__ghostPageURL='ghost://` + page + `';</script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Segoe UI',system-ui,sans-serif;background:linear-gradient(160deg,#1a0a0a 0%,#0d0d30 50%,#050a28 100%);color:#E8E8F4;min-height:100vh}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:linear-gradient(145deg,#13272f,#101620 55%,#161f33);color:#eef6ff;color-scheme:dark;min-height:100vh}
 .page{max-width:800px;margin:0 auto;padding:24px}
-h1{font-size:1.8rem;font-weight:700;background:linear-gradient(90deg,#F4A460,#A080FF);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:20px}
+h1{font-size:1.8rem;font-weight:700;color:#94edda;letter-spacing:-.03em;margin-bottom:20px}
 ` + extraCSS + `
 </style></head><body>
 <div class="page">
@@ -1293,7 +1266,13 @@ func (p *WebViewPanel) setupContentView(wv *browserView) {
 		p.auditLog.record("profile-switch", "switched to "+newProf.Name)
 		p.log.Info("profile switched", "id", id, "name", newProf.Name)
 	})
-	wv.Bind("__ghostNavigate", p.handleGhostScheme)
+	wv.Bind("__ghostStart", func(text string) {
+		if wv != p.wv || p.InitialURL() != defaultHomeURL {
+			return
+		}
+		data, _ := json.Marshal(text)
+		p.toolbarWv.Eval(fmt.Sprintf("window._tbSubmit?.(%s,%d)", data, p.tabs.Current))
+	})
 	wv.Bind("__ghostGetNetworkLog", func() string {
 		b, _ := json.Marshal(p.netLog.snapshot())
 		return string(b)
@@ -1747,8 +1726,4 @@ func (p *WebViewPanel) adjustDevToolsSplit(winW, winH int) {
 	win.ShowWindow(p.wv.devTools, win.SW_SHOWNA)
 	win.SetWindowPos(p.wv.devTools, win.HWND_TOP, 0, 0, 0, 0,
 		win.SWP_NOMOVE|win.SWP_NOSIZE|win.SWP_NOACTIVATE)
-}
-
-func (p *WebViewPanel) handleGhostScheme(url string) string {
-	return fmt.Sprintf(`<p>ghost: %s</p>`, url)
 }

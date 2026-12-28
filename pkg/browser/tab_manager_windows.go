@@ -15,6 +15,9 @@ import (
 //go:embed toolbar.html
 var toolbarHTML string
 
+//go:embed newtab.html
+var newTabHTML string
+
 // WebView2 pumps a nested message loop while creating a controller. Return
 // from its event handler before opening a page, then drain commands in order.
 func (p *WebViewPanel) queueCommand(action string, id int, value string) {

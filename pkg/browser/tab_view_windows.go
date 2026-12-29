@@ -162,7 +162,19 @@ func (v *browserView) Destroy() {
 	if table.Kind() == reflect.Pointer && !table.IsNil() && table.Elem().Kind() == reflect.Struct {
 		closeFn := table.Elem().FieldByName("Close")
 		if closeFn.Kind() == reflect.Uintptr && closeFn.Uint() != 0 {
-			syscall.SyscallN(uintptr(closeFn.Uint()), uintptr(unsafe.Pointer(ctrl)))
+			core := coreView(v.engine)
+			env := v.engine.Environment()
+			hr, _, _ := syscall.SyscallN(uintptr(closeFn.Uint()), uintptr(unsafe.Pointer(ctrl)))
+			if hr == 0 {
+				// The pinned edge.Chromium takes one reference each in
+				// EnvironmentCompleted and CreateCoreWebView2ControllerCompleted.
+				// The latter also calls GetCoreWebView2 and AddRef on its result.
+				// Close detaches handlers but does not release those references.
+				releaseCOM(core)
+				releaseCOM(core)
+				releaseCOM(unsafe.Pointer(ctrl))
+				releaseCOM(unsafe.Pointer(env))
+			}
 		}
 	}
 	win.DestroyWindow(v.child)

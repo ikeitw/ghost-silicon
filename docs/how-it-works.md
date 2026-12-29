@@ -16,7 +16,7 @@ Bootstrap resolves the data directory, validates the configuration, opens loggin
 
 [prepareSession](../cmd/ghost-silicon/session.go) runs storage migrations, opens the identity store and resolves an initial profile. It tries the configured ID, then the first listed profile. An empty store can receive a generated Windows desktop identity if auto-generation is enabled. Otherwise startup fails.
 
-Three different identifiers can appear in the logs.
+The [profile format](profile-format.md) distinguishes three identifiers.
 
 | Identifier | What it identifies | Lifetime |
 |---|---|---|
@@ -34,18 +34,18 @@ The wizard's result becomes the active identity and normally selects a persisten
 
 There are two ways for profile values to reach a consumer.
 
-- **An external client** sends a method and parameters through the pipe. The server dispatches to a [device](../pkg/bridge/device_handlers.go), [policy](../pkg/bridge/policy_handlers.go) or [session](../pkg/bridge/session_handlers.go) handler. Each request reads one active profile snapshot. An identity change publishes a new pointer for later requests.
+- **An external client** sends a method and parameters through the pipe. The [pipe server](bridge-model.md) dispatches to a [device](../pkg/bridge/device_handlers.go), [policy](../pkg/bridge/policy_handlers.go) or [session](../pkg/bridge/session_handlers.go) handler. Each request reads one active profile snapshot. An identity change publishes a new pointer for later requests.
 - **An embedded page** receives a script prepared by [identity_script_windows.go](../pkg/browser/identity_script_windows.go). WebView2 runs [identity.js](../pkg/browser/ui/scripts/identity.js) at document creation. JavaScript reads of the overridden properties happen within that document.
 
 A nonempty engine executable setting registers the mock adapter and its runtime. The current command does not launch that executable as the desktop renderer. Headless mode waits for a signal here. The following window and tab steps apply to desktop mode.
 
 ## 4. The window restores a list before loading pages
 
-[runDesktop](../cmd/ghost-silicon/desktop_windows.go) passes the resolved configuration, account directory, bridge and identity store to [Window.Open](../pkg/browser/window.go). Walk provides a hidden main window and the Windows message loop. The visible host belongs to WebView2.
+[runDesktop](../cmd/ghost-silicon/desktop_windows.go) passes the resolved configuration, account directory, bridge and identity store to [Window.Open](../pkg/browser/window.go). Walk provides a hidden main window and the Windows message loop. The [visible host](windows-runtime.md) contains the toolbar and the selected page.
 
 [WebViewPanel](../pkg/browser/webview.go) sets up the toolbar, account stores and tab state. [Window layout](../pkg/browser/window_layout_windows.go) reserves a DPI-scaled strip above the selected page. The toolbar loads from its own data directory. Each live page gets a child window and a WebView2 controller using the selected account's directory.
 
-[restoreTabs](../pkg/browser/tab_state_windows.go) validates the saved IDs, URLs and selection. Duplicate IDs are skipped. Invalid addresses become new tabs. An invalid selection falls back to the first tab. An unusable list becomes one new tab.
+[restoreTabs](../pkg/browser/tab_state_windows.go) validates the saved IDs, URLs and selection. Out-of-range and duplicate IDs are skipped. The selection refers to a tab ID, so moving a tab does not change which page is selected. An invalid address becomes the new-tab page in the same slot. An invalid selection falls back to the first tab. An unusable list becomes one new tab.
 
 Only the selected restored tab needs a controller immediately. This is why a long list can appear before every website has loaded.
 
@@ -67,7 +67,7 @@ The plus button and [keyboard shortcuts](../pkg/browser/tab_shortcuts_windows.go
 
 The address bar and the [new-tab search box](../pkg/browser/ui/newtab.html) share the toolbar's submission logic. It recognizes explicit web and internal addresses, handles localhost, and turns search text into a URL using the selected engine. Go validates the result.
 
-- For an HTTP or HTTPS address, WebView2 navigates the selected controller. [Content setup](../pkg/browser/content_windows.go) attaches a request callback that records requests, checks the [blocker](../pkg/browser/blocker.go) and can supply an empty response for blocked resources.
+- For an HTTP or HTTPS address, WebView2 navigates the selected controller. [Content setup](../pkg/browser/content_windows.go) attaches a [request callback](network-layer.md) that records requests, checks the [blocker](../pkg/browser/blocker.go) and can supply an empty response for blocked resources.
 - For a recognized `ghost://` address, [ui_windows.go](../pkg/browser/ui_windows.go) combines a [shared layout](../pkg/browser/ui/pages/layout.html), page stylesheet and HTML body. The new-tab page has its own layout. Go encodes the resulting document as a data URL. The document reports its logical internal address so the address bar stays readable.
 
 [Navigation events](../pkg/browser/ui/scripts/navigation.js) report title changes, loads and history transitions. Go associates each event with its originating view. A background page finishing late can update its own label without taking over the selected tab. Closed views ignore late messages.
@@ -98,9 +98,10 @@ The [browser profile store](../pkg/browser/browser_profile.go) uses a directory 
 | Bookmarks and visited addresses | [Bookmarks](../pkg/browser/bookmarks.go) and [history](../pkg/browser/history.go) use separate JSON files |
 | Cookies and site storage | WebView2 manages its profile data subject to its own retention rules |
 | Form edits, scroll position and per-tab navigation stack | The live document and controller keep them during switches |
-| Download status, network monitor and browser audit view | In-memory browser stores track the current run. Telemetry output has separate configuration |
+| Download records | The browser tracks metadata for reported downloads in memory |
+| Network monitor and browser audit view | The most recent 300 requests and 500 audit events stay in memory. Telemetry output has separate configuration |
 
-[Profile bindings](../pkg/browser/profile_bindings_windows.go) can update the active identity or switch profiles in the bridge. That changes the source for future identity scripts. It does not move the browser to another account directory or write the wizard's saved identity. Already loaded documents can retain earlier values.
+[Profile bindings](../pkg/browser/profile_bindings_windows.go) can update the active identity or switch profiles in the bridge. That changes the source for future identity scripts. It does not move the browser to another account directory or write the wizard's saved identity. Already loaded documents can retain earlier values. [Automatic rotation](profile-format.md#rotation) also updates the bridge while the account remains open.
 
 ## 9. Shutdown saves state and releases resources
 
@@ -110,14 +111,4 @@ Closing a background tab leaves selection alone. Closing the active tab selects 
 
 The command cancels its context and runs stop hooks in reverse order. The optional renderer stops before the pipe listener closes. In headless mode the [signal handler](../internal/app/shutdown/shutdown.go) coordinates the same shutdown with a timeout. Bootstrap closes the telemetry resources it owns.
 
-## Where the rest of the repository fits
-
-| Area | Role |
-|---|---|
-| [cmd](../cmd/ghost-silicon/) | Chooses the mode and connects the application components |
-| [internal](../internal/) | Configuration, lifecycle, IPC, adapter runtime, policy, telemetry and Windows integration |
-| [pkg](../pkg/) | Browser, identity, bridge, storage and supporting packages. The desktop path leaves the HTTP control API and separate Go network transport inactive |
-| [configs](../configs/) and [profiles](../profiles/) | Configuration and identity examples, separate from the user's saved browser accounts |
-| [test](../test/) and package-local tests | Cross-package behavior and focused checks next to implementation files |
-| [tools](../tools/) and [examples](../examples/) | Independent programs that exercise individual components |
-| [scripts](../scripts/) and [deployments](../deployments/) | Build, verification, packaging and deployment support |
+See [service shutdown](supervisor-design.md) for failure handling and the [project map](architecture.md) for related packages.

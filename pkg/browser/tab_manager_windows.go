@@ -196,21 +196,24 @@ func (p *WebViewPanel) activateTab(id int) error {
 }
 
 func (p *WebViewPanel) showPage(page *browserView, focusAddress bool) {
-	if p.wv != nil && p.wv != page {
-		if p.hasTools(p.wv) {
-			win.ShowWindow(p.wv.devTools, win.SW_HIDE)
-		}
-		p.backgroundPage(p.wv)
-	}
+	previous := p.wv
 	p.wv = page
 	if page.idle != nil {
 		page.idle.Stop()
 		page.idle = nil
 		page.setLowMemory(false)
 	}
-	p.layout()
-	win.ShowWindow(page.child, win.SW_SHOWNA)
+	// Size the incoming view while the outgoing page still covers the host.
+	// Avoid a blank parent repaint between the two native child windows.
+	p.layoutViews(false)
 	_ = page.engine.Show()
+	win.ShowWindow(page.child, win.SW_SHOWNA)
+	if previous != nil && previous != page {
+		if p.hasTools(previous) {
+			win.ShowWindow(previous.devTools, win.SW_HIDE)
+		}
+		p.backgroundPage(previous)
+	}
 	p.openRequestedTools()
 	if focusAddress {
 		p.toolbarWv.engine.Focus()

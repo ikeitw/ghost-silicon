@@ -96,14 +96,18 @@ func (p *WebViewPanel) toolbarHeight() int {
 	return int((82*dpi + 48) / 96)
 }
 
-func (p *WebViewPanel) layout() {
+func (p *WebViewPanel) layout() { p.layoutViews(true) }
+
+func (p *WebViewPanel) layoutViews(includeToolbar bool) {
 	var r win.RECT
 	if !win.GetClientRect(p.wvHWND, &r) || r.Right <= 0 || r.Bottom <= 0 {
 		return
 	}
-	// The WebView2 wrapper's internal rectangle type has these fields.
-	bounds := struct{ Left, Top, Right, Bottom int32 }{Right: r.Right, Bottom: int32(p.toolbarHeight())}
-	_ = p.toolbarWv.engine.GetController().PutBounds(bounds)
+	if includeToolbar {
+		// The WebView2 wrapper's internal rectangle type has these fields.
+		bounds := struct{ Left, Top, Right, Bottom int32 }{Right: r.Right, Bottom: int32(p.toolbarHeight())}
+		_ = p.toolbarWv.engine.GetController().PutBounds(bounds)
+	}
 	if p.hasTools(p.wv) && p.wv.toolsOpen {
 		p.adjustDevToolsSplit(int(r.Right), int(r.Bottom))
 	} else {

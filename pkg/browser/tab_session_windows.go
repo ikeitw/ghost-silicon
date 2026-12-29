@@ -7,7 +7,7 @@ import (
 )
 
 func (p *WebViewPanel) scheduleSave() {
-	if p.userDataDir == "" {
+	if p.shuttingDown || p.userDataDir == "" {
 		return
 	}
 	if p.saver != nil {
@@ -62,6 +62,9 @@ func (p *WebViewPanel) writeTabs(state tabState) {
 }
 
 func (p *WebViewPanel) shutdownTabs() {
+	if p.shuttingDown {
+		return
+	}
 	p.shuttingDown = true
 	if p.rotationTimer != nil {
 		p.rotationTimer.Stop()

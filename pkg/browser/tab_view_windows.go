@@ -23,6 +23,7 @@ type browserView struct {
 	webview2.WebView // top-level window operations
 	engine           *edge.Chromium
 	child            win.HWND
+	lastBounds       win.RECT
 	handlers         map[string]reflect.Value
 	internalKey      string
 	internalBindings string

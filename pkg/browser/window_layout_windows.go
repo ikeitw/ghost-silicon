@@ -119,7 +119,15 @@ func (p *WebViewPanel) placePage(width, height int) {
 	if p.wv == nil {
 		return
 	}
-	top := p.toolbarHeight()
-	win.MoveWindow(p.wv.child, 0, int32(top), int32(max(1, width)), int32(max(1, height-top)), true)
-	p.wv.engine.Resize()
+	top := int32(p.toolbarHeight())
+	bounds := win.RECT{Top: top, Right: int32(max(1, width)), Bottom: max(top+1, int32(height))}
+	// A tab retains its child window and viewport while hidden. Reapplying
+	// identical bounds on every switch forces native repaint and COM work.
+	if p.wv.lastBounds == bounds {
+		return
+	}
+	if win.MoveWindow(p.wv.child, 0, top, bounds.Right, bounds.Bottom-top, true) {
+		p.wv.engine.Resize()
+		p.wv.lastBounds = bounds
+	}
 }

@@ -162,7 +162,7 @@ func NewWebViewPanel(
 	}
 	p.busy = true
 	defer p.finishCommands()
-	err := p.activateTab(p.tabs.Current)
+	err := p.activateTab(p.tabs.Current, false)
 	if err != nil {
 		host.Destroy()
 		return nil, err

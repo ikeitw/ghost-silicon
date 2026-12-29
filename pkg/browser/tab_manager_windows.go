@@ -142,9 +142,9 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		if id < 1 || id > len(p.tabs.Tabs) {
 			return
 		}
-		err = p.activateTab(p.tabs.Tabs[id-1].ID)
+		err = p.activateTab(p.tabs.Tabs[id-1].ID, true)
 	case "select":
-		err = p.activateTab(id)
+		err = p.activateTab(id, true)
 	case "close":
 		i := p.tabs.index(id)
 		if i < 0 {
@@ -159,7 +159,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 			if next == len(p.tabs.Tabs) {
 				next = i - 1
 			}
-			err = p.activateTab(p.tabs.Tabs[next].ID)
+			err = p.activateTab(p.tabs.Tabs[next].ID, false)
 		}
 		if err == nil {
 			p.tabs.remove(id)
@@ -213,7 +213,6 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		if previousID == p.tabs.Current {
 			return
 		}
-		p.renderTab(p.tabs.Tabs[p.tabs.index(p.tabs.Current)])
 	case "navigate":
 		p.renderTab(p.tabs.Tabs[p.tabs.index(id)])
 	default:
@@ -222,7 +221,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 	p.scheduleSave()
 }
 
-func (p *WebViewPanel) activateTab(id int) error {
+func (p *WebViewPanel) activateTab(id int, publishSelection bool) error {
 	i := p.tabs.index(id)
 	if i < 0 {
 		return nil
@@ -242,6 +241,11 @@ func (p *WebViewPanel) activateTab(id int) error {
 		p.navigatePageOn(page, p.tabs.Tabs[i].URL)
 	}
 	p.tabs.Current = id
+	// Queue toolbar work before synchronous native visibility and focus calls.
+	// Startup and close send their own complete strip once ordering is final.
+	if publishSelection {
+		p.renderTab(p.tabs.Tabs[i])
+	}
 	p.showPage(page, false)
 	return nil
 }

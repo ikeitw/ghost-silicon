@@ -281,6 +281,7 @@ func (p *WebViewPanel) navigatePageOn(page *browserView, raw string) {
 	if strings.HasPrefix(raw, "ghost://") {
 		raw = "data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(page.internalHTML(p.ghostPageHTML(raw))))
 	}
+	page.navigatedAt = time.Now()
 	page.Navigate(raw)
 }
 
@@ -305,6 +306,7 @@ func (p *WebViewPanel) pageChanged(page *browserView, raw, title string) {
 			return
 		}
 		if previous.URL != raw {
+			page.navigatedAt = time.Now()
 			p.auditLog.record("navigate", raw)
 			if p.wv == page && p.OnURLChange != nil {
 				p.OnURLChange(raw)

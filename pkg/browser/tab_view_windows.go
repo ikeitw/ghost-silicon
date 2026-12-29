@@ -29,6 +29,7 @@ type browserView struct {
 	internalBindings string
 	closed           bool
 	lowMemory        bool
+	navigatedAt      time.Time
 	idle             *time.Timer
 	generation       uint64
 	devTools         win.HWND

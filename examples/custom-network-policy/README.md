@@ -1,17 +1,5 @@
-# Example: Custom Network Policy
+# Compare two HTTP clients
 
-Demonstrates building a transport with host-level ACL rules.
+Two local test servers listen on loopback. The first client blocks `127.0.0.1` and the second uses a separate transport with no policy. Expect `BLOCKED` followed by `STATUS 200`. See [network handling](../../docs/network-layer.md) for how browser requests differ.
 
-## Run
-
-```bash
-cd examples/custom-network-policy
-go run main.go
-```
-
-## What it does
-
-1. Starts two local HTTP test servers
-2. Builds a network policy that blocks one host
-3. Shows that blocked requests are rejected by the transport
-4. Shows that allowed requests succeed
+Run [the example](main.go) from this directory with `go run .`.

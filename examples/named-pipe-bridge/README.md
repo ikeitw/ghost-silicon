@@ -1,18 +1,5 @@
-# Example: Named Pipe Bridge
+# Call bridge methods in memory
 
-Demonstrates how the JSON-RPC bridge wires a profile to handler methods
-that the renderer calls over the named pipe IPC channel.
+The example registers [bridge handlers](../../docs/bridge-model.md) and calls them through `Server.Call`. The pipe name printed at the end is illustrative. For a live connection, follow the [headless check](../../README.md#check-the-ipc-bridge).
 
-## Run
-
-```bash
-cd examples/named-pipe-bridge
-go run main.go handler.go
-```
-
-## What it does
-
-1. Creates a Windows 11 desktop profile
-2. Registers all standard bridge methods on a JSON-RPC server
-3. Calls each method directly and prints the profile-backed responses
-4. Shows how to add custom application-specific handlers
+Run [the example](main.go) from this directory with `go run .`.

@@ -1,17 +1,5 @@
-# Example: Basic Profile
+# Create an identity profile
 
-Demonstrates creating, validating, and saving a ghost-silicon profile.
+The program validates a Windows 11 desktop template, checks consistency across fields and writes `<id>.profile.json` in the current directory. The [identity format](../../docs/profile-format.md) describes the output. This example leaves your browser accounts unchanged.
 
-## Run
-
-```bash
-cd examples/basic-profile
-go run main.go
-```
-
-## What it does
-
-1. Creates a profile from the `windows11-desktop` built-in template
-2. Runs field-level validation
-3. Runs cross-field consistency checks
-4. Saves the profile as a JSON file in the current directory
+Run [the example](main.go) from this directory with `go run .`.

@@ -1,18 +1,5 @@
-# Example: Isolated Renderer (Windows)
+# Inspect Windows launch options
 
-Shows how ghost-silicon configures Windows process isolation before launching
-a renderer — Job Objects, restricted tokens, and per-session directories.
+The example prints isolation checks, validates the default sandbox policy and builds options for a hypothetical child process. The final numbered steps describe a possible launch. The example creates no renderer process. See [process isolation](../../docs/process-isolation.md).
 
-## Run
-
-```bash
-cd examples/isolated-renderer-windows
-go run main.go
-```
-
-## What it does
-
-1. Probes the host for available isolation primitives
-2. Builds a sandbox policy with memory and CPU caps
-3. Loads a Windows 11 identity profile
-4. Prints the full set of launch options that would be passed to the launcher
+Run [the example](main.go) from this directory with `go run .`.

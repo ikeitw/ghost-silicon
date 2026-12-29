@@ -1,18 +1,5 @@
-# Example: Profile Switching
+# Simulate identity rotation
 
-Demonstrates loading profiles from disk and rotating between them using the
-RotationState engine.
+The program imports [sample profiles](../../profiles/) from `../../profiles` relative to the working directory. It uses the first imported identity as a base, simulates three new sessions and prints the final identity. See [rotation](../../docs/profile-format.md#rotation) for the distinction between changing identity and switching accounts.
 
-## Run
-
-```bash
-cd examples/profile-switching
-go run main.go
-```
-
-## What it does
-
-1. Loads all profiles from the `profiles/` directory
-2. Sets up an `on_session` rotation policy
-3. Simulates three session starts and shows the profile changing each time
-4. Prints the final active profile details
+Run [the example](main.go) from this directory with `go run .`.

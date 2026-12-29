@@ -3,24 +3,29 @@
 try{if(window!==window.top)return;}catch(e){return;}
 var _searchURL=GS_SEARCH_URL;
 
-var _dlShelf=document.createElement('div');_dlShelf.id='_gs_dl_shelf';
-_dlShelf.style.cssText=
-  'position:fixed;bottom:0;left:0;right:0;z-index:2147483646;'+
-  'background:rgba(18,18,44,.97);border-top:1px solid rgba(255,255,255,.1);'+
-  'transform:translateY(100%);transition:transform .22s cubic-bezier(0.4,0,0.2,1);'+
-  'padding:10px 16px 14px;display:flex;flex-direction:column;gap:6px;'+
-  'max-height:220px;overflow-y:auto;font-family:Segoe UI,system-ui,sans-serif;'+
-  'font-size:12px;color:#E8E8F4;box-sizing:border-box';
-_dlShelf.innerHTML=
-  '<div id="_gs_dl_hdr_row" style="display:flex;justify-content:space-between;align-items:center;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:4px">'+
-  '<span style="font-size:12px;font-weight:600;color:rgba(255,255,255,.7)">Downloads</span>'+
-  '<button id="_gs_dl_x" style="background:transparent;border:none;color:rgba(255,255,255,.4);font-size:13px;cursor:pointer;padding:0 4px;border-radius:3px">&#10005;</button></div>';
+let _dlShelf;
 function _dlMountShelf(){
-  if(!document.getElementById('_gs_dl_shelf')){
-    try{document.documentElement.appendChild(_dlShelf);}catch(_){return;}
-    var x=document.getElementById('_gs_dl_x');
-    if(x)x.addEventListener('click',function(){_dlClose();});
-  }
+  if(_dlShelf?.isConnected)return;
+  _dlShelf=document.createElement('div');
+  _dlShelf.id='_gs_dl_shelf';
+  _dlShelf.style.cssText=
+    'position:fixed;bottom:0;left:0;right:0;z-index:2147483646;'+
+    'background:rgba(18,18,44,.97);border-top:1px solid rgba(255,255,255,.1);'+
+    'transform:translateY(100%);transition:transform .22s cubic-bezier(0.4,0,0.2,1);'+
+    'padding:10px 16px 14px;display:flex;flex-direction:column;gap:6px;'+
+    'max-height:220px;overflow-y:auto;font-family:Segoe UI,system-ui,sans-serif;'+
+    'font-size:12px;color:#E8E8F4;box-sizing:border-box';
+  const header=document.createElement('div');
+  header.style.cssText='display:flex;justify-content:space-between;align-items:center;padding-bottom:6px;border-bottom:1px solid #ffffff14;margin-bottom:4px';
+  header.textContent='Downloads';
+  const close=document.createElement('button');
+  close.style.cssText='background:transparent;border:none;color:#ccd8df;cursor:pointer;padding:0 4px';
+  close.textContent='×';
+  close.setAttribute('aria-label','Close downloads');
+  close.addEventListener('click',_dlClose);
+  header.appendChild(close);
+  _dlShelf.appendChild(header);
+  document.documentElement.appendChild(_dlShelf);
 }
 const motion=matchMedia('(prefers-reduced-motion:no-preference)');
 let shelfOpen=false,closeTimer;
@@ -31,7 +36,7 @@ function showShelf(open){
   _dlShelf.style.transitionDuration=motion.matches?'.18s':'0s';
   _dlShelf.style.transform=open?'translateY(0)':'translateY(100%)';
 }
-function _dlClose(){showShelf(false);}
+function _dlClose(){if(_dlShelf)showShelf(false);}
 window._gsDlClose=_dlClose;
 window._gsDlToggle=function(items){
   if(shelfOpen){_dlClose();return;}
@@ -40,8 +45,7 @@ window._gsDlToggle=function(items){
 window._dlPush=function(items,manual=false){
   _dlMountShelf();
   showShelf(true);
-  var hdr=document.getElementById('_gs_dl_hdr_row');
-  while(_dlShelf.lastChild&&_dlShelf.lastChild!==hdr)_dlShelf.removeChild(_dlShelf.lastChild);
+  _dlShelf.replaceChildren(_dlShelf.firstChild);
   if(!items||!items.length){
     const empty=document.createElement('div');
     empty.textContent='No downloads yet.';
@@ -56,15 +60,20 @@ window._dlPush=function(items,manual=false){
     var pct=it.TotalBytes>0?Math.round(it.RecvBytes/it.TotalBytes*100):0;
     var fname=it.Filename||(it.URL||'').split('/').pop()||'download';
     var st=it.State===0?(pct+'%'):it.State===1?'Done':it.State===2?'Failed':'Cancelled';
-    row.innerHTML=
-      '<div style="display:flex;align-items:center;gap:6px">'+
-      '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span>'+
-      '<span style="font-size:11px;color:rgba(255,255,255,.45);flex-shrink:0">'+st+'</span></div>'+
-      (it.State===0?
-        '<div style="height:3px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden;margin-top:3px">'+
-        '<div style="height:100%;background:linear-gradient(90deg,#7B61FF,#B89CFF);width:'+pct+'%"></div></div>':
-        '');
-    row.querySelector('span').textContent=fname;
+    const info=document.createElement('div');
+    info.style.cssText='display:flex;align-items:center;gap:8px';
+    const name=document.createElement('span');
+    name.style.cssText='overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1';
+    name.textContent=fname;
+    info.append(name,st);
+    row.appendChild(info);
+    if(it.State===0){
+      const progress=document.createElement('progress');
+      progress.style.cssText='height:5px;width:100%;accent-color:#71e5cb';
+      progress.max=100;
+      if(it.TotalBytes>0)progress.value=pct;
+      row.appendChild(progress);
+    }
     _dlShelf.appendChild(row);
   });
   if(!manual&&!hasActive)closeTimer=setTimeout(_dlClose,4000);

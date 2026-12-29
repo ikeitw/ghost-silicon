@@ -62,6 +62,7 @@ def test_overlay(page):
     page.set_content((UI / "newtab.html").read_text(encoding="utf-8"))
     script = (UI / "scripts" / "overlay.js").read_text(encoding="utf-8")
     page.add_script_tag(content=script.replace("GS_SEARCH_URL", "null"))
+    assert page.locator("#_gs_dl_shelf").count() == 0
     page.evaluate("_gsDlToggle()")
     shelf = page.locator("#_gs_dl_shelf")
     assert "No downloads yet." in shelf.text_content()

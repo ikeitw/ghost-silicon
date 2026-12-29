@@ -32,6 +32,10 @@ Switching tabs keeps each page loaded with its own form contents, scroll
 position and navigation history. Drag a tab to reorder it. When the strip
 fills up, scroll over it with the mouse wheel.
 
+The tab indicator moves toward the selected tab. Opening a tab or built-in
+page uses a brief entrance animation. The browser respects the system's
+reduced-motion preference. Switching pages never waits for an animation.
+
 After five seconds in the background, a tab requests WebView2's low memory
 target. Selecting it restores the normal target before the page appears.
 This keeps the live document in memory. Savings vary with the page and
@@ -123,6 +127,11 @@ Press Ctrl+C in the supervisor terminal to stop it. Use different
 .\scripts\lint.ps1
 .\scripts\package.ps1
 ```
+
+The optional [UI checks](test/ui/toolbar.py) run separately with Python,
+Playwright and its Chromium browser installed. Run `python test/ui/toolbar.py`
+from the repository root. They exercise the embedded HTML with simulated
+Go bindings, including rapid switches, overlays and narrow layouts.
 
 The race detector requires a C compiler compatible with Go on Windows.
 Lint runs `go vet` and uses Staticcheck when available. Packaging creates a

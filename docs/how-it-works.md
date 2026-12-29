@@ -83,6 +83,10 @@ The browser also records browsing history separately from WebView2's per-tab bac
 | In the background | Same entry and view, plus an idle timer | Hidden document, form values and history |
 | Closed while other tabs remain | Entry and view removed | Controller closed |
 
+Go sizes and shows the incoming page before hiding the outgoing one. For a switch or title change, Go sends just the affected entry to the toolbar. Adding, removing or reordering tabs sends the full list. Animations run in the toolbar independently of the WebView2 controllers.
+
+The network, audit, privacy and downloads pages stop polling while hidden. The [shared layout](../pkg/browser/ui/pages/layout.html) refreshes them on return and skips rendering when their data is unchanged.
+
 After five seconds in the background, [memory management](../pkg/browser/tab_memory_windows.go) requests a lower memory target if the runtime supports it. A generation counter prevents an old timer from applying to a later period of inactivity. Selecting the page cancels the timer and restores the normal target before display. Memory savings depend on WebView2 and page content.
 
 [Docked DevTools](../pkg/browser/devtools_dock_windows.go) belongs to its page. Switching away hides the panel. Returning restores the same window if it was open. Closing the inspected tab releases its panel.
@@ -107,7 +111,7 @@ The [browser profile store](../pkg/browser/browser_profile.go) uses a directory 
 
 Closing a background tab leaves selection alone. Closing the active tab selects the next neighbor, or the previous one at the end of the strip. Closing the last tab requests window shutdown. A close request during controller creation waits until the transition finishes.
 
-[Tab persistence](../pkg/browser/tab_session_windows.go) groups rapid updates with a 150 ms timer. A complete snapshot is written to a temporary file before it replaces `tabs.json`. When the message loop ends, the panel stops the pending timer, flushes the final list and destroys live pages. This is where the example's addresses survive while the edited document goes away.
+[Tab persistence](../pkg/browser/tab_session_windows.go) groups rapid updates with a 150 ms timer. The UI thread copies the list into a queue with room for one pending snapshot. Newer snapshots supersede pending ones. A single background worker encodes each snapshot it receives and writes a temporary file before replacing `tabs.json`. When the message loop ends, the panel stops the pending timer, flushes the final list and destroys live pages. This is where the example's addresses survive while the edited document goes away.
 
 The command cancels its context and runs stop hooks in reverse order. The optional renderer stops before the pipe listener closes. In headless mode the [signal handler](../internal/app/shutdown/shutdown.go) coordinates the same shutdown with a timeout. Bootstrap closes the telemetry resources it owns.
 

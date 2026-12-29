@@ -3,7 +3,6 @@
 <div id="list"></div>
 <script>
 var _all=[];
-function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
 function render(){
   var q=document.getElementById('q').value.toLowerCase();
   var items=q?_all.filter(function(b){return(b.title||'').toLowerCase().includes(q)||(b.url||'').toLowerCase().includes(q);}):_all;

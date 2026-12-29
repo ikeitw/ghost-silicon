@@ -22,7 +22,6 @@
 <div id="toast">Settings saved!</div>
 <script>
 var _p={};
-function hex16(n){return '0x'+(n>>>0).toString(16).padStart(8,'0');}
 function load(){
   __ghostGetProfile().then(function(j){
     _p=JSON.parse(j);

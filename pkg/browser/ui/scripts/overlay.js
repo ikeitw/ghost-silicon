@@ -45,12 +45,13 @@ window._dlPush=function _dlPush(items){
     var st=it.State===0?(pct+'%'):it.State===1?'Done':it.State===2?'Failed':'Cancelled';
     row.innerHTML=
       '<div style="display:flex;align-items:center;gap:6px">'+
-      '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">'+fname+'</span>'+
+      '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1"></span>'+
       '<span style="font-size:11px;color:rgba(255,255,255,.45);flex-shrink:0">'+st+'</span></div>'+
       (it.State===0?
         '<div style="height:3px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden;margin-top:3px">'+
         '<div style="height:100%;background:linear-gradient(90deg,#7B61FF,#B89CFF);width:'+pct+'%"></div></div>':
         '');
+    row.querySelector('span').textContent=fname;
     _dlShelf.appendChild(row);
   });
   _dlOpen();

@@ -6,7 +6,6 @@
 <div id="list"></div>
 <script>
 var _all=[];
-function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
 function fmt(t){var d=new Date(t);return d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});}
 function fmtDate(t){return new Date(t).toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'});}
 function render(){

@@ -15,8 +15,8 @@ function refresh(){
     tb.innerHTML=rows.map(function(r){
       var cls=colorMap[r.type]||'t-default';
       return '<tr><td>'+fmt(r.ts)+'</td>'+
-        '<td><span class="tag '+cls+'">'+r.type+'</span></td>'+
-        '<td>'+r.detail+'</td></tr>';
+        '<td><span class="tag '+cls+'">'+esc(r.type)+'</span></td>'+
+        '<td>'+esc(r.detail)+'</td></tr>';
     }).join('');
   });
 }

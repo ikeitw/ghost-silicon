@@ -7,8 +7,7 @@
 <div class="card"><h2>Hardware Fingerprint</h2><table id="hw-tbl"></table></div>
 <div class="card"><h2>Noise Seeds</h2><table id="ns-tbl"></table></div>
 <script>
-function row(k,v){return '<tr><td>'+k+'</td><td>'+v+'</td></tr>';}
-function hex16(n){return '0x'+(n>>>0).toString(16).padStart(8,'0');}
+function row(k,v){return '<tr><td>'+k+'</td><td>'+esc(v)+'</td></tr>';}
 function refresh(){
   __ghostGetPrivacyData().then(function(j){
     var d=JSON.parse(j);

@@ -1,6 +1,13 @@
 <!DOCTYPE html><html><head>
 <meta charset="utf-8"><title>ghost://{{PAGE}}</title>
-<script>window.__ghostPageURL='ghost://{{PAGE}}';</script>
+<script>window.__ghostPageURL='ghost://{{PAGE}}';
+function esc(value){
+  const node=document.createElement('span');
+  node.textContent=String(value??'');
+  return node.innerHTML;
+}
+function hex16(n){return '0x'+(n>>>0).toString(16).padStart(8,'0');}
+</script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Segoe UI',system-ui,sans-serif;background:linear-gradient(145deg,#13272f,#101620 55%,#161f33);color:#eef6ff;color-scheme:dark;min-height:100vh}

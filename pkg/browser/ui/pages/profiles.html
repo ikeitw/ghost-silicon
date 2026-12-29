@@ -8,8 +8,8 @@ function refresh(){
     profiles.forEach(function(p){
       var d=document.createElement('div');
       d.className='pcard'+(p.active?' active':'');
-      d.innerHTML='<div class="pcard-name">'+p.name+'</div>'+
-        '<span class="pcard-badge">'+p.os+' / '+p.browser+'</span>'+
+      d.innerHTML='<div class="pcard-name">'+esc(p.name)+'</div>'+
+        '<span class="pcard-badge">'+esc(p.os)+' / '+esc(p.browser)+'</span>'+
         (p.active?'<div class="active-tag">Active</div>':'');
       if(!p.active)d.onclick=function(){__ghostSwitchProfile(p.id).then(function(ok){if(ok)refresh();});};
       g.appendChild(d);

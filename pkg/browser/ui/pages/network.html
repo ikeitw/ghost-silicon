@@ -22,7 +22,7 @@ function refresh(){
     tb.innerHTML=rows.map(function(r){
       var cls=r.blocked?'blocked':'allowed';
       var badge=r.blocked?'<span class="badge b-block">BLOCKED</span>':'<span class="badge b-allow">OK</span>';
-      return '<tr class="'+cls+'"><td>'+fmt(r.ts)+'</td><td>'+r.host+'</td><td>'+badge+'</td><td>'+trunc(r.url,120)+'</td></tr>';
+      return '<tr class="'+cls+'"><td>'+fmt(r.ts)+'</td><td>'+esc(r.host)+'</td><td>'+badge+'</td><td>'+esc(trunc(r.url,120))+'</td></tr>';
     }).join('');
   });
 }

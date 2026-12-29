@@ -2,7 +2,6 @@
 <div id="list"></div>
 <script>
 var states={0:'Downloading…',1:'Complete',2:'Failed',3:'Cancelled'};
-function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
 function render(items){
   var l=document.getElementById('list');
   if(!items||!items.length){l.innerHTML='<div class="empty">No downloads yet.</div>';return;}
@@ -16,12 +15,11 @@ function render(items){
       '<div class="dl-bar"><div class="dl-fill" style="width:'+pct+'%"></div></div>'+
       '<div class="dl-foot"><span>'+esc(states[it.State]||'Unknown')+
       '</span>'+
-      (it.State===1&&it.Destination?'<button class="open-btn" data-path="'+esc(it.Destination)+'">Open folder</button>':'')+
+      (it.State===1&&it.Destination?'<button class="open-btn">Open folder</button>':'')+
       '</div>';
+    const open=d.querySelector('.open-btn');
+    if(open)open.onclick=()=>__ghostOpenFolder(it.Destination);
     l.appendChild(d);
-  });
-  l.querySelectorAll('.open-btn').forEach(function(btn){
-    btn.onclick=function(){__ghostOpenFolder(btn.dataset.path);};
   });
 }
 function refresh(){__ghostGetDownloads().then(function(j){try{render(JSON.parse(j));}catch(_){render([]); }});}

@@ -14,7 +14,7 @@ func IsSafePipeName(name string) error {
 		return fmt.Errorf("pipe name must start with %q", prefix)
 	}
 	suffix := name[len(prefix):]
-	if suffix == "" {
+	if strings.TrimSpace(suffix) == "" {
 		return fmt.Errorf("pipe name suffix must not be empty")
 	}
 	for _, r := range suffix {
@@ -23,39 +23,4 @@ func IsSafePipeName(name string) error {
 		}
 	}
 	return nil
-}
-
-// IsPositiveDuration returns an error if d is ≤ 0.
-func IsPositiveDuration(name string, d interface{ String() string }, ns int64) error {
-	if ns <= 0 {
-		return fmt.Errorf("%s must be > 0, got %s", name, d.String())
-	}
-	return nil
-}
-
-// IsNonEmpty returns an error if s is blank after trimming.
-func IsNonEmpty(field, s string) error {
-	if strings.TrimSpace(s) == "" {
-		return fmt.Errorf("%s must not be empty", field)
-	}
-	return nil
-}
-
-// IsInRange returns an error if n is outside [min, max].
-func IsInRange(field string, n, min, max int) error {
-	if n < min || n > max {
-		return fmt.Errorf("%s must be %d–%d, got %d", field, min, max, n)
-	}
-	return nil
-}
-
-// IsOneOf returns an error if value is not in the allowed set.
-func IsOneOf(field, value string, allowed []string) error {
-	for _, a := range allowed {
-		if value == a {
-			return nil
-		}
-	}
-	return fmt.Errorf("%s must be one of [%s], got %q",
-		field, strings.Join(allowed, ", "), value)
 }

@@ -126,11 +126,8 @@ func validateSandbox(s *schema.SandboxConfig, r *Result) {
 }
 
 func validateIPC(ipc *schema.IPCConfig, r *Result) {
-	if strings.TrimSpace(ipc.PipeName) == "" {
-		r.add("ipc.pipe_name", "must not be empty")
-	} else if !strings.HasPrefix(ipc.PipeName, `\\.\pipe\`) {
-		r.addf("ipc.pipe_name",
-			`must start with \\.\pipe\ on Windows, got %q`, ipc.PipeName)
+	if err := IsSafePipeName(ipc.PipeName); err != nil {
+		r.add("ipc.pipe_name", err.Error())
 	}
 	if ipc.EnableWebSocket {
 		if err := requireLoopback("ipc.websocket_addr", ipc.WebSocketAddr); err != nil {

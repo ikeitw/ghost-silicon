@@ -4,10 +4,7 @@
 // registers them consistently without duplicating the name strings.
 package lifecycle
 
-import (
-	"context"
-	"net"
-)
+import "context"
 
 // HookPair bundles a startup and shutdown hook under one name.
 type HookPair struct {
@@ -20,21 +17,6 @@ type HookPair struct {
 func (m *Manager) Register(p HookPair) {
 	m.OnStart(p.Name, p.Start)
 	m.OnStop(p.Name, p.Stop)
-}
-
-// ListenerHook creates a HookPair for a net.Listener-based server.
-// onStart is called with the listener; onStop closes it.
-func ListenerHook(name string, ln net.Listener, serve func(context.Context, net.Listener) error) HookPair {
-	return HookPair{
-		Name: name,
-		Start: func(ctx context.Context) error {
-			go func() { _ = serve(ctx, ln) }()
-			return nil
-		},
-		Stop: func(_ context.Context) error {
-			return ln.Close()
-		},
-	}
 }
 
 // FuncHook creates a HookPair from plain functions.

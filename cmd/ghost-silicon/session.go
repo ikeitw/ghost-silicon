@@ -1,13 +1,12 @@
 package main
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"ghost-silicon/internal/app/bootstrap"
+	"ghost-silicon/internal/app/lifecycle"
 	"ghost-silicon/internal/config/schema"
 	"ghost-silicon/internal/platform/windows/filesystem"
 	"ghost-silicon/pkg/browser"
@@ -52,7 +51,10 @@ func prepareSession(app *bootstrap.App, headless bool) (*session, error) {
 		"profile_name", activeProfile.Name,
 	)
 
-	sessionID := newSessionID()
+	sessionID, err := lifecycle.NewSessionID()
+	if err != nil {
+		return nil, err
+	}
 	layout, err := filesystem.CreateSessionLayout(cfg.Storage.BaseDir, sessionID)
 	if err != nil {
 		return nil, fmt.Errorf("session layout: %w", err)
@@ -142,13 +144,4 @@ func rotationPolicy(rc schema.RotationConfig) *identity.RotationPolicy {
 		MaxRequests:    rc.MaxRequests,
 		TemplateSource: identity.TemplateName(rc.TemplateSource),
 	}
-}
-
-// newSessionID returns a cryptographically random 16-byte hex session ID.
-func newSessionID() string {
-	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		return "session-fallback-0000000000000000"
-	}
-	return hex.EncodeToString(b)
 }

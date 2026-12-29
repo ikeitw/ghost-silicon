@@ -54,7 +54,11 @@ func (s *Supervisor) Init(ctx context.Context) error {
 	}
 
 	// Create session ID.
-	s.sessionID = newSessionID()
+	id, err := lifecycle.NewSessionID()
+	if err != nil {
+		return err
+	}
+	s.sessionID = id
 
 	// Build the IPC bridge backed by the loaded profile.
 	s.bridge = bridge.New(s.profile, s.sessionID, s.log, s.auditor)

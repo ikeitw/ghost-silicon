@@ -46,3 +46,21 @@ func (p *WebViewPanel) ghostPageHTML(raw string) string {
 	content := strings.ReplaceAll(strings.TrimSuffix(string(body), "\n"), "{{LOG_CAP}}", strconv.Itoa(netLogCap))
 	return strings.NewReplacer("{{PAGE}}", name, "{{CSS}}", strings.TrimSuffix(string(css), "\n"), "{{BODY}}", content).Replace(pageLayout)
 }
+
+//go:embed ui/scripts/overlay.js
+var overlayScript string
+
+//go:embed ui/scripts/resize.js
+var resizeScript string
+
+//go:embed ui/scripts/find.js
+var findScript string
+
+//go:embed ui/scripts/navigation.js
+var navigationScript string
+
+//go:embed ui/scripts/identity.js
+var identityScript string
+
+//go:embed ui/scripts/bindings.js
+var bindingsScript string

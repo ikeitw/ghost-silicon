@@ -1,126 +1,24 @@
-# Security Model
+# Security and privacy boundaries
 
-## Threat Model
+## What a website can observe
 
-Ghost-Silicon treats the web as untrusted and tries to prevent websites from
-learning real device hardware or tracking the user across sessions.
+[Identity injection](../pkg/browser/identity_script_windows.go) serializes selected profile values into a [document script](../pkg/browser/ui/scripts/identity.js). The script changes JavaScript-visible properties. It cannot establish that all browser signals agree with the profile. For example, changing `navigator.userAgent` in a document does not configure the HTTP headers sent by WebView2.
 
-In embedded-WebView2 mode the WebView2 runtime itself is trusted (it is the
-system Edge engine). The threat model focuses on **fingerprinting resistance**
-and **data isolation**, not renderer exploit containment.
+The [request callback](network-layer.md) can substitute responses for matching URLs. It provides no general guarantee about routing, DNS or what data leaves the machine.
 
-When an external renderer is configured (`engine.executable`), the renderer
-process is additionally untrusted and isolated via Job Object + restricted
-token (see `process-isolation.md`).
+## Which code can request an action
 
-| Threat | Mitigation |
-|---|---|
-| Site reads real hardware values | Identity polyfill overrides all JS APIs |
-| Site links sessions via fingerprint | Profile chosen fresh each launch via wizard |
-| Site reads real GPU | WebGL `UNMASKED_VENDOR/RENDERER` overridden in polyfill |
-| Site reads real canvas entropy | Deterministic noise injected per canvas seed |
-| Site reads real audio entropy | Deterministic noise injected per audio seed |
-| Site links sessions via cookies | Per-session `DataPath`; cleared between sessions |
-| Cross-session data leakage | Isolated per-session directory trees |
-| Renderer (external) reads real hardware | All values flow through the bridge |
-| Renderer (external) writes outside session dir | Per-session ACLs + restricted token |
-| Renderer (external) spawns arbitrary children | Job Object kill-on-close |
-| Bridge pipe hijacking | DACL restricts pipe to current user only |
-| Local API exposed to network | API binds only to `127.0.0.1` |
-| Secret data leaked | DPAPI encryption; secrets never in env vars |
+| Entry point | Boundary |
+| --- | --- |
+| [Toolbar](../pkg/browser/toolbar_bindings_windows.go) | A dedicated view sends commands to the tab manager. Go validates navigation targets and tab IDs. |
+| [Content views](../pkg/browser/content_windows.go) | Each live page receives bindings for navigation, library data, profiles and diagnostics. Some actions check the active view. These checks do not authenticate the document's origin. |
+| [Session pipe](bridge-model.md) | Access uses the current Windows user's security descriptor. Other processes running as that user may also connect. A permission query reports a profile value. It does not enforce a native WebView2 permission decision. |
 
-## Identity Isolation
+The content bindings include [history operations](../pkg/browser/content_bindings_windows.go) and [identity changes](../pkg/browser/profile_bindings_windows.go). Treat these as exposed to page content when assessing whether to browse untrusted sites. The browser has no general origin restriction on these bindings.
 
-Each launch the user picks an identity from the setup wizard. The polyfill
-overrides:
+## What survives a restart
 
-- `navigator.userAgent`, `appVersion`, `vendor`, `platform`
-- `navigator.hardwareConcurrency`, `deviceMemory`
-- `navigator.languages`, `language`
-- `screen.width/height/availWidth/availHeight/colorDepth/orientation`
-- `window.devicePixelRatio`
-- `Intl.DateTimeFormat` timezone
-- WebGL `UNMASKED_VENDOR_WEBGL` / `UNMASKED_RENDERER_WEBGL`
-- `HTMLCanvasElement` image data (noise seed)
-- `AudioContext` channel data (noise seed)
-
-The real hardware values are never exposed to page scripts.
-
-## Session Isolation
-
-Each session gets its own WebView2 `DataPath`:
-```
-%APPDATA%\ghost-silicon\sessions\<session-id>\
-```
-Cookies, localStorage, IndexedDB, cache, and service workers are isolated
-per session. There is no cross-session storage sharing.
-
-## Isolation Layers (external renderer)
-
-```
-┌─────────────────────────────────────────────────────┐
-│  Windows Job Object                                  │
-│  ┌─────────────────────────────────────────────────┐ │
-│  │  Restricted Token (medium integrity by default) │ │
-│  │  ┌─────────────────────────────────────────────┐│ │
-│  │  │  Per-session directory (ACL: owner only)    ││ │
-│  │  │  ┌────────────────────────────────────────┐ ││ │
-│  │  │  │  Renderer process                      │ ││ │
-│  │  │  └────────────────────────────────────────┘ ││ │
-│  │  └─────────────────────────────────────────────┘│ │
-│  └─────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────┘
-```
-
-## Named Pipe Security
-
-The bridge pipe is secured with a DACL granting `GENERIC_ALL` only to the
-current user's SID:
-
-```
-SDDL: D:(A;;GA;;;<current-user-SID>)
-```
-
-Other local users cannot connect to the bridge and inject spoofed responses.
-
-## Secret Storage
-
-Sensitive data is stored via Windows DPAPI. DPAPI binds ciphertext to the
-current user account and machine — data cannot be decrypted on another
-machine or by another user.
-
-Files stored under `%APPDATA%\ghost-silicon\secrets\` with owner-only ACLs.
-
-## Audit Trail
-
-Every security-relevant event is written to an append-only NDJSON audit log:
-- Profile loaded / saved / rotated / deleted
-- Session started / stopped
-- Renderer started / stopped / crashed (external mode)
-- Permission granted / denied
-- Network request allowed / blocked
-- Config loaded
-
-The audit log is separate from the application log and is never truncated.
-
-## Safe Defaults
-
-| Setting | Default | Rationale |
-|---|---|---|
-| `sandbox.enable_job_object` | `true` | Always protect process tree (external renderer) |
-| `sandbox.enable_restricted_token` | `true` | Always reduce privileges (external renderer) |
-| `sandbox.integrity_level` | `medium` | Standard Windows integrity |
-| `api.enabled` | `false` | API off by default |
-| `network.tls_skip_verify` | `false` | Never skip TLS verification |
-| `storage.encrypt_at_rest` | `false` | Opt-in; requires key management |
-| `ipc.enable_websocket` | `false` | Named pipe is default transport |
-
-## What Ghost-Silicon Does NOT Do
-
-- Does not bypass TLS certificate validation in production
-- Does not implement TLS fingerprint evasion
-- Does not modify system-wide registry settings
-- Does not persist data outside `%APPDATA%\ghost-silicon\`
-- Does not open any listening network socket by default
-- Does not write to the Windows Event Log
-- Does not escalate privileges
+- Resuming an account reuses its WebView2 site data. Changing the active identity can leave cookies and other identifiers intact.
+- [Browser persistence](../pkg/browser/persistence.go) writes JSON to disk. Temporary files and replacement protect against partial writes. The browser does not encrypt these JSON files through the separate [security utilities](../pkg/security/).
+- The browser's in-memory audit view and the [telemetry audit output](../internal/telemetry/audit/) have different lifetimes. Renderer reports can include URLs and messages.
+- [Session directories](process-isolation.md) can remain on disk. A separate directory alone provides no process sandbox.

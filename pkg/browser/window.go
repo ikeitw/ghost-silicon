@@ -42,7 +42,6 @@ type Window struct {
 	mw *walk.MainWindow
 
 	webview      *WebViewPanel
-	devtools     *DevToolsPanel
 	bookmarks    *BookmarkStore
 	browsingHist *BrowsingHistoryStore
 	dlMgr        *DownloadManager
@@ -149,11 +148,6 @@ func (w *Window) Open() error {
 	// go-webview2 creates its own top-level HWND; Walk's MainWindow stays hidden.
 	win.ShowWindow(mwHWND, win.SW_HIDE)
 
-	// ── DevTools ──────────────────────────────────────────────────────────
-	w.devtools = NewDevToolsPanel(w.webview.WebView())
-	w.devtools.OnToggle = func() { w.webview.EmbedDevToolsToggle() }
-	w.devtools.InjectConsoleShortcut(w.actions.DevTools)
-
 	// ── Wire callbacks ────────────────────────────────────────────────────
 	w.wireActions()
 	w.wireWebViewCallbacks()
@@ -169,7 +163,6 @@ func (w *Window) Open() error {
 	// ── Message loop ──────────────────────────────────────────────────────
 	mw.Run()
 	w.log.Info("browser window closing")
-	DisposeThemeFonts()
 	return nil
 }
 
@@ -216,12 +209,10 @@ func (w *Window) wireActions() {
 		w.mw.SetFullscreen(!w.mw.Fullscreen())
 	})
 
-	a.SwitchProfile.Triggered().Attach(func() {
-		walk.MsgBox(w.mw, "Profile Switcher",
-			"Profile switcher UI coming in Phase 2.\nCurrent: "+
-				w.opts.Bridge.Profile().Name,
-			walk.MsgBoxOK|walk.MsgBoxIconInformation)
-	})
+	a.DevTools.Triggered().Attach(func() { w.webview.queueCommand("devtools", 0, "") })
+	a.Downloads.Triggered().Attach(func() { w.webview.Navigate("ghost://downloads") })
+	a.Bookmarks.Triggered().Attach(func() { w.webview.Navigate("ghost://bookmarks") })
+	a.SwitchProfile.Triggered().Attach(func() { w.webview.Navigate("ghost://profiles") })
 
 	a.Settings.Triggered().Attach(func() {
 		w.webview.Navigate("ghost://settings")

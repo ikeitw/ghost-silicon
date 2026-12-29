@@ -113,7 +113,7 @@
 - [x] BookmarkStore (JSON, per-session)
 - [x] BrowsingHistoryStore (JSON, per-session)
 - [x] DownloadManager (in-memory)
-- [x] DevToolsPanel (F12)
+- [x] Docked DevTools (F12)
 - [x] Zoom control
 
 ## Phase 10 — Setup Wizard ✓

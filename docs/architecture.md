@@ -147,7 +147,7 @@ include `newtab`, `bookmarks`, `history`, `downloads`, `privacy`, `profiles`,
 | History | `BrowsingHistoryStore` (JSON file at `<browser-profile>/history.json`) |
 | Downloads | `DownloadManager` (in-memory, wired to `__ghostDownloadStarted`) |
 | Content blocking | `Blocker` (host blocklist from `pkg/browser/blocklist.txt`) |
-| DevTools | `DevToolsPanel` (F12 via `ICoreWebView2.OpenDevToolsWindow`) |
+| DevTools | `EmbedDevToolsToggle` (F12 via `ICoreWebView2.OpenDevToolsWindow`) |
 | Zoom | `WebViewPanel.SetZoom()` → `document.body.style.zoom` |
 
 ### IPC Bridge (`pkg/bridge`, `internal/ipc`)

@@ -118,52 +118,6 @@ func BuildMenu(mw *walk.MainWindow) (*Actions, error) {
 	return a, nil
 }
 
-// BuildContextMenu returns a right-click context menu for the WebView area.
-// The caller owns the menu and must call Dispose() on it when done.
-func BuildContextMenu(includeDevTools bool) (*walk.Menu, error) {
-	menu, err := walk.NewMenu()
-	if err != nil {
-		return nil, err
-	}
-
-	back := walk.NewAction()
-	back.SetText("Back")
-	back.SetShortcut(walk.Shortcut{Modifiers: walk.ModAlt, Key: walk.KeyLeft})
-	menu.Actions().Add(back)
-
-	forward := walk.NewAction()
-	forward.SetText("Forward")
-	forward.SetShortcut(walk.Shortcut{Modifiers: walk.ModAlt, Key: walk.KeyRight})
-	menu.Actions().Add(forward)
-
-	reload := walk.NewAction()
-	reload.SetText("Reload")
-	reload.SetShortcut(walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyR})
-	menu.Actions().Add(reload)
-
-	menu.Actions().Add(walk.NewSeparatorAction())
-
-	saveAs := walk.NewAction()
-	saveAs.SetText("Save Page As…")
-	menu.Actions().Add(saveAs)
-
-	viewSource := walk.NewAction()
-	viewSource.SetText("View Page Source")
-	viewSource.SetShortcut(walk.Shortcut{Modifiers: walk.ModControl, Key: walk.KeyU})
-	menu.Actions().Add(viewSource)
-
-	if includeDevTools {
-		menu.Actions().Add(walk.NewSeparatorAction())
-		inspect := walk.NewAction()
-		inspect.SetText("Inspect Element")
-		menu.Actions().Add(inspect)
-	}
-
-	return menu, nil
-}
-
-// ── private ───────────────────────────────────────────────────────────────────
-
 func (a *Actions) createAll() {
 	// Navigation
 	a.Back = actionWithShortcut("&Back", walk.Shortcut{Modifiers: walk.ModAlt, Key: walk.KeyLeft})

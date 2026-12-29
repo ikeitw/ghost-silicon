@@ -1,18 +1,11 @@
 //go:build windows
 
-// Package browser — download manager.
-// Tracks in-progress and completed downloads.  The primary UI is the HTML
-// download shelf injected by WebViewPanel; DownloadPanel (below) is a legacy
-// Walk fallback that is no longer wired to the main window.
 package browser
 
 import (
 	"fmt"
-	"path/filepath"
 	"sync"
 	"time"
-
-	"github.com/lxn/walk"
 )
 
 // DownloadState classifies a download's lifecycle.
@@ -36,34 +29,6 @@ type DownloadItem struct {
 	StartedAt   time.Time
 	FinishedAt  time.Time
 	Error       error
-}
-
-// Progress returns a [0, 1] fraction (0 when total size is unknown).
-func (d *DownloadItem) Progress() float64 {
-	if d.TotalBytes <= 0 {
-		return 0
-	}
-	return float64(d.RecvBytes) / float64(d.TotalBytes)
-}
-
-func (d *DownloadItem) ProgressLabel() string {
-	switch d.State {
-	case DownloadComplete:
-		return fmt.Sprintf("%s — Done", fmtBytes(d.TotalBytes))
-	case DownloadFailed:
-		return fmt.Sprintf("Failed: %v", d.Error)
-	case DownloadCancelled:
-		return "Cancelled"
-	default:
-		if d.TotalBytes > 0 {
-			return fmt.Sprintf("%s / %s (%.0f%%)",
-				fmtBytes(d.RecvBytes),
-				fmtBytes(d.TotalBytes),
-				d.Progress()*100,
-			)
-		}
-		return fmt.Sprintf("%s — downloading…", fmtBytes(d.RecvBytes))
-	}
 }
 
 // DownloadManager tracks all downloads for the current session.
@@ -175,92 +140,5 @@ func (m *DownloadManager) ActiveCount() int {
 func (m *DownloadManager) notify() {
 	if m.onChange != nil {
 		m.onChange()
-	}
-}
-
-// ── Walk UI panel (legacy — superseded by the HTML download shelf) ────────────
-
-// DownloadPanel is a Walk Composite that lists current downloads.
-type DownloadPanel struct {
-	*walk.Composite
-	manager *DownloadManager
-	list    *walk.ListBox
-}
-
-func NewDownloadPanel(parent walk.Container, mgr *DownloadManager) (*DownloadPanel, error) {
-	comp, err := walk.NewComposite(parent)
-	if err != nil {
-		return nil, fmt.Errorf("download panel composite: %w", err)
-	}
-
-	layout := walk.NewVBoxLayout()
-	layout.SetMargins(walk.Margins{HNear: PaddingM, VNear: PaddingS, HFar: PaddingM, VFar: PaddingS})
-	layout.SetSpacing(PaddingS)
-	comp.SetLayout(layout)
-
-	bg, err := walk.NewSolidColorBrush(ColorSurface)
-	if err == nil {
-		comp.SetBackground(bg)
-	}
-
-	lbl, err := walk.NewLabel(comp)
-	if err != nil {
-		return nil, fmt.Errorf("download panel label: %w", err)
-	}
-	lbl.SetText("Downloads")
-	if f := FontBold(); f != nil {
-		lbl.SetFont(f)
-	}
-
-	lb, err := walk.NewListBox(comp)
-	if err != nil {
-		return nil, fmt.Errorf("download panel listbox: %w", err)
-	}
-	lb.SetMinMaxSize(walk.Size{Width: 280, Height: 120}, walk.Size{})
-
-	dp := &DownloadPanel{Composite: comp, manager: mgr, list: lb}
-
-	mgr.onChange = func() {
-		comp.Synchronize(dp.refresh)
-	}
-
-	dp.refresh()
-	return dp, nil
-}
-
-func (p *DownloadPanel) refresh() {
-	m := &simpleListModel{}
-	for _, it := range p.manager.All() {
-		name := filepath.Base(it.Destination)
-		if name == "." || name == "" {
-			name = it.Filename
-		}
-		m.items = append(m.items, fmt.Sprintf("%s   %s", name, it.ProgressLabel()))
-	}
-	p.list.SetModel(m)
-}
-
-// ── helpers ───────────────────────────────────────────────────────────────────
-
-// simpleListModel implements walk.ListModel for a plain string slice.
-// Walk has no built-in equivalent in this version.
-type simpleListModel struct {
-	walk.ListModelBase
-	items []string
-}
-
-func (m *simpleListModel) ItemCount() int          { return len(m.items) }
-func (m *simpleListModel) Value(i int) interface{} { return m.items[i] }
-
-func fmtBytes(n int64) string {
-	switch {
-	case n >= 1<<30:
-		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
-	default:
-		return fmt.Sprintf("%d B", n)
 	}
 }

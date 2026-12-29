@@ -1,5 +1,7 @@
 # Ghost-Silicon Architecture
 
+[How Ghost-Silicon works](how-it-works.md) traces a complete session through the code.
+
 ## Overview
 
 Ghost-Silicon uses Windows WebView2 for its toolbar and content. The setup
@@ -101,7 +103,7 @@ Subsections:
 - `Storage` — API enablement flags
 - `Permissions` — per-API permission states
 
-### Identity Polyfill (`pkg/browser/webview.go` → `injectPolyfill`)
+### Identity Polyfill (`pkg/browser/identity_script_windows.go` → `injectPolyfill`)
 
 Injected via `AddScriptToExecuteOnDocumentCreated`. It overrides:
 - `navigator.userAgent`, `appVersion`, `vendor`, `platform`, `hardwareConcurrency`,
@@ -115,7 +117,7 @@ Injected via `AddScriptToExecuteOnDocumentCreated`. It overrides:
 
 ### Toolbar and content (`pkg/browser/webview.go`)
 
-The host WebView2 renders the embedded `toolbar.html`. The toolbar sends
+The host WebView2 renders the embedded `ui/toolbar.html`. The toolbar sends
 commands through `__tbCommand` and receives snapshots through `_tbRender`.
 Go owns tab IDs, order and selection in `tab_state_windows.go` and saves
 them with URLs and titles in the browser profile's `tabs.json`.
@@ -123,7 +125,7 @@ them with URLs and titles in the browser profile's `tabs.json`.
 Each live tab has a WebView2 controller in a child window below the toolbar.
 Switching tabs hides the old window and shows the selected one. Page events
 update the owning tab even when multiple tabs have the same URL.
-`injectChromeOverlayOn` adds the context menu, find bar and download shelf.
+`ui/scripts/overlay.js` adds the context menu, find bar and download shelf.
 
 `tab_memory_windows.go` requests a lower memory target through
 `ICoreWebView2_19` after five seconds in the background. The timer checks

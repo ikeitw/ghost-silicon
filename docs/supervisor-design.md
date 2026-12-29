@@ -1,5 +1,7 @@
 # Browser Window & Startup Design
 
+[How Ghost-Silicon works](how-it-works.md) traces a complete session through the code.
+
 ## Startup Sequence (`cmd/ghost-silicon/main.go`)
 
 ```
@@ -99,10 +101,10 @@ positions the active tab's child window below it using the window DPI.
 
 | Function | Role |
 |---|---|
-| `toolbar.html` | Tab strip, navigation buttons, address bar and window controls |
+| `ui/toolbar.html` | Tab strip, navigation buttons, address bar and window controls |
 | `injectPolyfillOn()` | Profile values for each page |
-| `injectChromeOverlayOn()` | Context menu, download shelf and find bar |
-| `injectResizeEdgesOn()` | Resize gestures near the window border |
+| `ui/scripts/overlay.js` | Context menu, download shelf and find bar |
+| `ui/scripts/resize.js` | Resize gestures near the window border |
 
 ### Tab state and navigation
 

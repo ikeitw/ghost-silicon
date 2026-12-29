@@ -4,6 +4,9 @@ Ghost-Silicon is a Windows browser written in Go. It uses Microsoft Edge
 WebView2 for the toolbar and each live tab. The setup wizard lets you
 create or resume a browser profile.
 
+[How Ghost-Silicon works](docs/how-it-works.md) follows one session through startup,
+profile selection, page loading, tab switching and shutdown.
+
 ## Run on Windows
 
 Use Windows 11 on amd64 with Go 1.22 or later and the WebView2 Runtime.

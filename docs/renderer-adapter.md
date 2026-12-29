@@ -72,7 +72,7 @@ adapter.Global.Register("chromium", func(executable string) renderer.Adapter {
 })
 ```
 
-After registering a custom adapter, select it in `cmd/ghost-silicon/main.go`.
+After registering a custom adapter, select it in `cmd/ghost-silicon/services.go`.
 
 ## Command-Line Arguments (external renderer)
 

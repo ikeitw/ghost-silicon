@@ -146,20 +146,16 @@ def exercise(page, proc, server, count):
     memory(proc.pid, "switched")
     burst = page.evaluate("""async n=>{
         const start=performance.now();
-        let seen=0;
-        const original=window._tbUpdate;
-        window._tbUpdate=(tab,active)=>{
-            original(tab,active);
-            if(active)seen++;
-        };
-        try {
-            for(let i=0;i<n;i++)__tbCommand('next',0,'');
-            while(seen<n){
-                if(performance.now()-start>30000)throw Error('incomplete burst: '+seen);
-                await new Promise(requestAnimationFrame);
-            }
-            return performance.now()-start;
-        } finally {window._tbUpdate=original;}
+        // Address focus is a barrier after the switch commands. Count the
+        // final selection, even if intermediate tabs were never painted.
+        addr.blur();
+        for(let i=0;i<n;i++)__tbCommand('next',0,'');
+        __tbCommand('address',0,'');
+        while(document.activeElement!==addr){
+            if(performance.now()-start>30000)throw Error('incomplete burst');
+            await new Promise(requestAnimationFrame);
+        }
+        return performance.now()-start;
     }""", 2*count+1)
     print(f"Burst of {2*count+1} commands in {burst:.0f} ms", flush=True)
     assert page.locator(".active").get_attribute("data-id") == "1"

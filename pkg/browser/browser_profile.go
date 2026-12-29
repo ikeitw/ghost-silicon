@@ -7,7 +7,6 @@
 package browser
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"sort"
@@ -153,26 +152,4 @@ func (s *BrowserProfileStore) LoadIdentity(id string) (*identity.Profile, error)
 		return nil, err
 	}
 	return &prof, nil
-}
-
-// ── helpers ───────────────────────────────────────────────────────────────────
-
-func readJSON(path string, v any) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, v)
-}
-
-func writeJSON(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
 }

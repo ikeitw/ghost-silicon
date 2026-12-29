@@ -3,7 +3,6 @@ package browser
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -86,27 +85,16 @@ func (s *BrowsingHistoryStore) load() error {
 	if s.path == "" {
 		return nil
 	}
-	data, err := os.ReadFile(s.path)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data, &s.entries)
+	return readJSON(s.path, &s.entries)
 }
 
 func (s *BrowsingHistoryStore) flushLocked() error {
 	if s.path == "" {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
 	data, err := json.Marshal(s.entries)
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return replaceFile(s.path, data)
 }

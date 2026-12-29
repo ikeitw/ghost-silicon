@@ -6,10 +6,9 @@ package browser
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -29,7 +28,7 @@ type Bookmark struct {
 type BookmarkStore struct {
 	mu   sync.RWMutex
 	path string
-	list []*Bookmark
+	list []Bookmark
 }
 
 // NewBookmarkStore opens (or creates) the bookmark file at path.
@@ -46,7 +45,9 @@ func (s *BookmarkStore) All() []*Bookmark {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]*Bookmark, len(s.list))
-	copy(out, s.list)
+	for i, entry := range s.list {
+		out[i] = &entry
+	}
 	return out
 }
 
@@ -59,9 +60,10 @@ func (s *BookmarkStore) Add(url, title string) (*Bookmark, error) {
 		CreatedAt: time.Now().UTC(),
 	}
 	s.mu.Lock()
-	s.list = append(s.list, b)
-	s.mu.Unlock()
-	if err := s.flush(); err != nil {
+	defer s.mu.Unlock()
+	s.list = append(s.list, *b)
+	if err := s.flushLocked(); err != nil {
+		s.list = slices.Delete(s.list, len(s.list)-1, len(s.list))
 		return b, fmt.Errorf("bookmarks: save after add: %w", err)
 	}
 	return b, nil
@@ -74,9 +76,18 @@ func (s *BookmarkStore) Remove(id string) error {
 	defer s.mu.Unlock()
 	for i, b := range s.list {
 		if b.ID == id {
-			s.list = append(s.list[:i], s.list[i+1:]...)
-			return s.flushLocked()
+			return s.removeAt(i)
 		}
+	}
+	return nil
+}
+
+func (s *BookmarkStore) removeAt(i int) error {
+	old := s.list[i]
+	s.list = slices.Delete(s.list, i, i+1)
+	if err := s.flushLocked(); err != nil {
+		s.list = slices.Insert(s.list, i, old)
+		return err
 	}
 	return nil
 }
@@ -85,10 +96,14 @@ func (s *BookmarkStore) Remove(id string) error {
 func (s *BookmarkStore) UpdateTitle(id, title string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, b := range s.list {
+	for i, b := range s.list {
 		if b.ID == id {
-			b.Title = title
-			return s.flushLocked()
+			s.list[i].Title = title
+			if err := s.flushLocked(); err != nil {
+				s.list[i] = b
+				return err
+			}
+			return nil
 		}
 	}
 	return nil
@@ -100,8 +115,7 @@ func (s *BookmarkStore) RemoveByURL(url string) error {
 	defer s.mu.Unlock()
 	for i, b := range s.list {
 		if b.URL == url {
-			s.list = append(s.list[:i], s.list[i+1:]...)
-			return s.flushLocked()
+			return s.removeAt(i)
 		}
 	}
 	return nil
@@ -125,7 +139,7 @@ func (s *BookmarkStore) ForURL(url string) *Bookmark {
 	defer s.mu.RUnlock()
 	for _, b := range s.list {
 		if b.URL == url {
-			return b
+			return &b
 		}
 	}
 	return nil
@@ -134,33 +148,17 @@ func (s *BookmarkStore) ForURL(url string) *Bookmark {
 // ── private ───────────────────────────────────────────────────────────────────
 
 func (s *BookmarkStore) load() error {
-	data, err := os.ReadFile(s.path)
-	if err != nil {
-		return err
+	if s.path == "" {
+		return nil
 	}
-	return json.Unmarshal(data, &s.list)
-}
-
-func (s *BookmarkStore) flush() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.flushLocked()
+	return readJSON(s.path, &s.list)
 }
 
 func (s *BookmarkStore) flushLocked() error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
+	if s.path == "" {
+		return nil
 	}
-	data, err := json.MarshalIndent(s.list, "", "  ")
-	if err != nil {
-		return err
-	}
-	// Atomic write via temp file + rename.
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return writeJSON(s.path, s.list)
 }
 
 // bookmarkID returns a short random hex ID for a new bookmark.

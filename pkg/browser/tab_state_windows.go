@@ -3,8 +3,6 @@ package browser
 import (
 	"encoding/json"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -63,10 +61,12 @@ func tabTitle(raw, title string) string {
 func restoreTabs(data []byte) tabState {
 	var saved, state tabState
 	if json.Unmarshal(data, &saved) == nil {
+		seen := make(map[int]bool, len(saved.Tabs))
 		for _, t := range saved.Tabs {
-			if t.ID <= 0 || t.ID > 1<<31 || state.index(t.ID) >= 0 {
+			if t.ID <= 0 || t.ID > 1<<31 || seen[t.ID] {
 				continue
 			}
+			seen[t.ID] = true
 			t.URL = tabURL(t.URL)
 			if t.URL == "" {
 				t.URL = defaultHomeURL
@@ -128,23 +128,4 @@ func (s *tabState) move(id, to int) {
 	t := s.Tabs[i]
 	s.Tabs = slices.Delete(s.Tabs, i, i+1)
 	s.Tabs = slices.Insert(s.Tabs, to, t)
-}
-
-// Save snapshots in order, replacing the previous file only after a full write.
-func saveTabs(dir string, data []byte) error {
-	path := filepath.Join(dir, "tabs.json")
-	tmp, err := os.CreateTemp(dir, "tabs-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	closeErr := tmp.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(tmp.Name(), path)
 }

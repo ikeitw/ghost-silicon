@@ -196,6 +196,7 @@ func (p *WebViewPanel) showPage(page *browserView, focusAddress bool) {
 	p.layout()
 	win.ShowWindow(page.child, win.SW_SHOWNA)
 	_ = page.engine.Show()
+	p.openRequestedTools()
 	if focusAddress {
 		p.toolbarWv.engine.Focus()
 	} else {

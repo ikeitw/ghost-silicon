@@ -34,20 +34,32 @@ func (p *WebViewPanel) EmbedDevToolsToggle() {
 	if v == nil || v.closed {
 		return
 	}
-	if p.hasTools(v) {
-		v.toolsOpen = !v.toolsOpen
-		if !v.toolsOpen {
+	if !p.hasTools(v) {
+		v.devTools = 0
+	}
+	v.toolsOpen = !v.toolsOpen
+	if !v.toolsOpen {
+		if v.devTools != 0 {
 			win.ShowWindow(v.devTools, win.SW_HIDE)
+			p.layout()
 		}
+		return
+	}
+	if v.devTools != 0 {
 		p.layout()
 		return
 	}
-	if p.devToolsPending != nil {
-		if p.devToolsPending != v {
-			v.toolsOpen = !v.toolsOpen
-		}
+	p.openRequestedTools()
+}
+
+// Serialize window discovery, but keep the desired visibility on each tab.
+// Switching back to a queued tab must resume its request without toggling it.
+func (p *WebViewPanel) openRequestedTools() {
+	v := p.wv
+	if p.shuttingDown || p.devToolsPending != nil || v == nil || v.closed || !v.toolsOpen || v.devTools != 0 {
 		return
 	}
+	v.toolsOpen = false // Leave a failed request retryable.
 	core := coreView(v.engine)
 	if core == nil {
 		return
@@ -63,6 +75,7 @@ func (p *WebViewPanel) EmbedDevToolsToggle() {
 		return
 	}
 	before := toolsWindows(pid)
+	v.toolsOpen = true
 	p.devToolsPending = v
 	openDevToolsWindow(v.engine)
 	go p.awaitAndEmbedDevTools(before, pid, v)
@@ -90,16 +103,12 @@ func (p *WebViewPanel) awaitAndEmbedDevTools(before map[win.HWND]bool, pid uint3
 	}
 	p.mainWindow.Synchronize(func() {
 		p.devToolsPending = nil
-		defer func() {
-			if !p.shuttingDown && p.wv != owner && p.wv.toolsOpen && p.wv.devTools == 0 {
-				p.EmbedDevToolsToggle()
-			}
-		}()
+		defer p.openRequestedTools()
 		if devHWND == 0 || p.shuttingDown || owner.closed {
+			owner.toolsOpen = false
 			return
 		}
 		owner.devTools = devHWND
-		owner.toolsOpen = true
 		win.ShowWindow(devHWND, win.SW_HIDE)
 
 		// Convert from top-level to child window: add WS_CHILD, strip

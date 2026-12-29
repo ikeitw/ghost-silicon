@@ -40,3 +40,22 @@ func TestTabShortcuts(t *testing.T) {
 		}
 	}
 }
+
+func TestPendingDevToolsIntent(t *testing.T) {
+	first, second := &browserView{toolsOpen: true}, &browserView{}
+	p := &WebViewPanel{wv: first, devToolsPending: first}
+	p.EmbedDevToolsToggle()
+	if first.toolsOpen {
+		t.Fatal("second toggle should hide a pending inspector")
+	}
+	p.wv = second
+	p.EmbedDevToolsToggle()
+	p.openRequestedTools()
+	if !second.toolsOpen || p.devToolsPending != first {
+		t.Fatal("lost queued inspector")
+	}
+	p.EmbedDevToolsToggle()
+	if second.toolsOpen {
+		t.Fatal("queued request did not cancel")
+	}
+}

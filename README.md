@@ -133,6 +133,9 @@ Playwright and its Chromium browser installed. Run `python test/ui/toolbar.py`
 from the repository root. They exercise the embedded HTML with simulated
 Go bindings, including rapid switches, overlays and narrow layouts.
 
+For a live Windows run, see the [tab stress test and measurements](docs/tab-stress.md).
+It opens the compiled application in a temporary profile and samples its process tree.
+
 The race detector requires a C compiler compatible with Go on Windows.
 Lint runs `go vet` and uses Staticcheck when available. Packaging creates a
 ZIP under `dist\` with the executable, configuration, profiles, documentation

@@ -1,110 +1,23 @@
-# Network Layer
+# Network handling
 
-Ghost-Silicon replaces the renderer's default network stack with a
-policy-aware custom transport built on Go's `net/http` package.
+Which rules apply depends on who issues the request.
 
-## Components
+## A page loads a resource
 
-### Transport (`pkg/network/transport.go`)
+1. [Content setup](../pkg/browser/content_windows.go) registers a WebView2 resource callback for each live tab. WebView2 owns the connection.
+2. The [blocker](../pkg/browser/blocker.go) starts with the embedded [blocklist](../pkg/browser/blocklist.txt). It checks the hostname and parent domains, then searches the lowercased URL for pattern substrings. A URL without a hostname passes this check.
+3. The callback records the URL, host and decision in the [network log](../pkg/browser/network_log.go). A match also records the host in the [audit log](../pkg/browser/audit_log.go). Go attempts to supply an empty HTTP 200 response. A blocked entry records the match even if creating or setting that response fails.
+4. Request-count [rotation](profile-format.md#rotation) counts observed requests, including matches. One navigation can produce many requests.
 
-A `http.RoundTripper` that:
-1. Checks the request against the network ACL policy
-2. Clones the request and applies the header policy
-3. Forwards to an inner `*http.Transport` with custom dialer and TLS config
+## A Go client sends an HTTP request
 
-### Dialer (`pkg/network/dialer.go`)
+[BuildTransport](../internal/app/bootstrap/wiring.go) constructs a transport from configuration for callers that opt in. It configures proxy selection, DNS, dialing, connection pooling, headers and TLS. The desktop entry point does not install it in WebView2. Reading a proxy or DNS value from `network.getProfile` also leaves WebView2 routing unchanged.
 
-Wraps `net.Dialer` with:
-- Configurable TCP connect timeout
-- Optional custom DNS resolver
-- Keep-alive interval
+[Transport.RoundTrip](../pkg/network/transport.go) checks the [policy](../pkg/network/policy.go) before handing the request to Go's HTTP transport.
 
-### Resolver (`pkg/network/resolver.go`)
+- A blocked host takes precedence over an allowed host. A nonempty allowlist requires a match.
+- Host matching ignores case. `*.example.com` matches `a.example.com` and excludes the bare `example.com`.
+- The port allowlist applies only when the URL contains an explicit port.
+- An empty policy allows all requests.
 
-Wraps `net.Resolver` to allow overriding the system DNS with configured
-nameservers. Useful for routing all DNS through a trusted resolver.
-
-### Proxy (`pkg/network/proxy.go`)
-
-Supports three proxy schemes:
-- `http://` — HTTP CONNECT proxy
-- `https://` — HTTPS proxy
-- `socks5://` — SOCKS5 proxy
-
-Priority: profile `network.proxy_url` → environment variables → no proxy.
-
-### Header Policy (`pkg/network/headers.go`)
-
-Applied to every outbound request:
-- **Strip** internal ghost-silicon headers (`X-GS-Session-ID`, `X-GS-Profile-ID`)
-- **Inject** `Accept-Language` from the profile's language list
-- **Set-if-missing** any configured default headers
-
-### TLS Policy (`pkg/network/tls_policy.go`)
-
-Enforces minimum TLS 1.2. `InsecureSkipVerify` is available for isolated
-development environments but must never be enabled in production.
-
-### Network ACL (`pkg/network/policy.go`)
-
-Evaluates outbound requests against allowlist and blocklist rules:
-
-```yaml
-network:
-  policy:
-    blocked_hosts:
-      - "*.google-analytics.com"
-      - "*.doubleclick.net"
-    allowed_hosts: []   # empty = allow all non-blocked
-    allowed_ports: []   # empty = allow all ports
-```
-
-Wildcard prefix `*.` matches all subdomains.
-
-### Connection Pool (`pkg/network/connection_pool.go`)
-
-Configures `MaxIdleConns`, `MaxIdleConnsPerHost`, `MaxConnsPerHost`, and
-`IdleConnTimeout` on the inner transport.
-
-## Windows Integration
-
-### System Proxy (`pkg/network/windows_proxy.go`)
-
-On Windows, ghost-silicon reads the proxy configuration from:
-
-```
-HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings
-  ProxyEnable    (DWORD)
-  ProxyServer    (string)  e.g. "127.0.0.1:8080"
-  ProxyOverride  (string)  e.g. "<local>"
-```
-
-Used as a fallback when no `network.proxy_url` is configured.
-
-### System DNS (`pkg/network/windows_dns.go`)
-
-Reads DNS servers from:
-
-```
-HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\*
-  NameServer      (string)  static DNS
-  DhcpNameServer  (string)  DHCP-assigned DNS
-```
-
-Used as a fallback when no `network.dns_servers` list is configured.
-
-## Building the transport
-
-```go
-proxyFn, _ := network.BuildProxyFunc("socks5://127.0.0.1:1080", false)
-policy      := network.NewPolicy(nil, []string{"*.ads.com"}, nil)
-resolver    := network.NewResolver([]string{"1.1.1.1:53"})
-dialer      := network.NewDialer(network.DialerOptions{Resolver: resolver})
-
-tr, _ := network.NewTransport(network.TransportOptions{
-    Policy:    policy,
-    Dialer:    dialer,
-    ProxyFunc: proxyFn,
-})
-client := tr.NewHTTPClient()
-```
+The [local policy example](../examples/custom-network-policy/) compares two Go clients without contacting an external website.

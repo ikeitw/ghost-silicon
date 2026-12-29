@@ -113,28 +113,31 @@ SWITCH = """async id => {
 }"""
 
 
-def exercise(page, proc, server, count):
+def exercise(page, proc, server, count, cycle):
     url = f"http://127.0.0.1:{server.server_port}/"
-    errors = []
-    page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.set_default_timeout(12000)
     tokens = {}
-    for i in range(1, count+1):
+    # Tab 1 stays open. Closed IDs are never reused in the same window.
+    offset = cycle * (count - 1)
+    ids = [1, *range(offset + 2, offset + count + 1)]
+    for i in ids:
         if i % 10 == 0 and psutil.virtual_memory().available < 2 * 2**30:
             raise RuntimeError("Low system memory")
         page.evaluate("([cmd,url])=>{__tbCommand(cmd,1,url)}",
                       ["navigate" if i == 1 else "open", url+str(i)])
         page.wait_for_function("i=>document.querySelector('.active span')?.textContent==='Fixture '+i", arg=i)
         event = server.events.get(timeout=10)
+        while cycle and i == 1 and event["event"] == "frame":
+            event = server.events.get(timeout=10)
         assert event["event"] == "load" and event["id"] == i, event
         tokens[i] = event["token"]
-        if i in (1, 25, 50, count):
-            memory(proc.pid, f"{i} live")
+        if i == 1 or i - offset in (25, 50, count):
+            memory(proc.pid, f"{1 if i == 1 else i-offset} live")
     time.sleep(7)
     memory(proc.pid, "idle")
     for run in ("cold", "repeat"):
         toolbar, frames = [], []
-        for i in range(1, count+1):
+        for i in ids:
             start, elapsed = page.evaluate(SWITCH, i)
             event = server.events.get(timeout=8)
             assert event["event"] == "frame" and event["id"] == i, event
@@ -159,19 +162,19 @@ def exercise(page, proc, server, count):
     }""", 2*count+1)
     print(f"Burst of {2*count+1} commands in {burst:.0f} ms", flush=True)
     assert page.locator(".active").get_attribute("data-id") == "1"
-    page.evaluate("n=>{for(let i=n;i>1;i--)__tbCommand('close',i,'')}", count)
+    page.evaluate("ids=>{for(const id of ids)__tbCommand('close',id,'')}", ids[:0:-1])
     page.wait_for_function("document.querySelectorAll('.tab').length===1", timeout=60000)
     time.sleep(6)
     memory(proc.pid, "one left")
-    assert not errors, errors
-    page.evaluate("() => {setTimeout(__tbClose,100)}")
-    assert proc.wait(timeout=15) == 0
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--tabs", default=100, type=int)
+    parser.add_argument("--rounds", default=1, type=int)
     args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error("Use at least one round")
     if args.tabs < 2:
         parser.error("Use at least two tabs")
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, sync_playwright() as pw, \
@@ -187,9 +190,16 @@ def main():
                 wizard = connect(pw, Path(tmp), "sessions/*/EBWebView/DevToolsActivePort", "#pname")
                 wizard.evaluate("() => {setTimeout(launch,100)}")
                 page = connect(pw, Path(tmp), "browser-profiles/*/.toolbar/EBWebView/DevToolsActivePort", ".tab")
-                exercise(page, proc, server, args.tabs)
+                errors = []
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                for cycle in range(args.rounds):
+                    print("Round", cycle+1, flush=True)
+                    exercise(page, proc, server, args.tabs, cycle)
+                page.evaluate("() => {setTimeout(__tbClose,100)}")
+                assert proc.wait(timeout=15) == 0
                 state = json.loads(next(Path(tmp).glob("browser-profiles/*/tabs.json")).read_text())
                 assert len(state["tabs"]) == 1 and state["current"] == 1
+                assert not errors, errors
                 print("PASS")
             finally:
                 server.shutdown()

@@ -130,6 +130,11 @@ body{
 }
 #launch:hover{opacity:.85}
 #launch:active{opacity:.7;transform:scale(.98)}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes arrive{from{opacity:.55;transform:translateY(6px)}}
+  #content{animation:arrive .2s cubic-bezier(.2,.8,.2,1)}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>

@@ -36,6 +36,12 @@ def test_toolbar(page):
     page.evaluate("""() => {
         for (const tab of tabs) _tbUpdate(tab,true);
     }""")
+    animated = page.evaluate('''() => {
+        _tbUpdate(tabs[199],true);
+        _tbUpdate(tabs[200],true);
+        return document.getAnimations().some(a => a.animationName === "select-tab");
+    }''')
+    assert animated == page.evaluate("matchMedia('(prefers-reduced-motion:no-preference)').matches")
     active = page.locator('.tab.active[aria-selected="true"]')
     assert active.count() == 1 and active.get_attribute("data-id") == "201"
     assert page.locator("#addr").input_value() == ""

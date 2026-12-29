@@ -14,6 +14,11 @@ body{font-family:'Segoe UI',system-ui,sans-serif;background:linear-gradient(145d
 .page{max-width:800px;margin:0 auto;padding:24px}
 h1{font-size:1.8rem;font-weight:700;color:#94edda;letter-spacing:-.03em;margin-bottom:20px}
 {{CSS}}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes arrive{from{opacity:.55;transform:translateY(6px)}}
+  .page{animation:arrive .2s cubic-bezier(.2,.8,.2,1)}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <div class="page">
 {{BODY}}

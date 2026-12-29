@@ -13,9 +13,20 @@ svg{width:17px;height:17px;flex:none;pointer-events:none}
 #tabs-row,#nav-row,#tablist,.tab,#wm-btns{display:flex;align-items:center}
 #tabs-row{height:38px;gap:4px;padding-left:8px}
 #tablist{gap:3px;align-self:end;min-width:0;overflow:auto hidden;scrollbar-width:none;touch-action:none}
-.tab{gap:7px;width:196px;flex:0 1 196px;min-width:96px;height:32px;padding:0 5px 0 11px;background:transparent;color:var(--muted);border-radius:10px 10px 0 0;font-size:12px;cursor:pointer;transition:background .14s,color .14s}
+.tab{position:relative;gap:7px;width:196px;flex:0 1 196px;min-width:96px;height:32px;padding:0 5px 0 11px;background:transparent;color:var(--muted);border-radius:10px 10px 0 0;font-size:12px;cursor:pointer;transition:background .14s,color .14s}
 .tab:hover{background:#ffffff0b}
-.tab.active{background:var(--panel);color:white;box-shadow:inset 0 2px var(--mint)}
+.tab.active{background:var(--panel);color:white}
+.tab.active::before{content:"";position:absolute;inset:0 9px auto;height:2px;background:var(--mint);border-radius:2px;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  @keyframes select-tab{from{transform:translateX(var(--from,0)) scaleX(.55);opacity:.45}}
+  @keyframes select-icon{from{transform:translateY(2px) scale(.86);opacity:.55}}
+  @keyframes bookmark{50%{transform:scale(1.22) rotate(-8deg)}}
+  .tab.active::before{animation:select-tab .18s cubic-bezier(.2,.8,.2,1)}
+  .tab.active>svg{animation:select-icon .16s ease-out}
+  #bm.bm-on svg{animation:bookmark .21s ease-out}
+  button svg{transition:transform .12s ease-out}
+  button:active svg{transform:scale(.88)}
+}
 .tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .tab>svg{color:var(--mint);width:15px}
 .tab.dragging{opacity:.55}
@@ -66,6 +77,7 @@ const searchURL=window.__tbSearchURL||'https://duckduckgo.com/?q=';
 const list=document.getElementById('tablist');
 const addr=document.getElementById('addr');
 const nodes=new Map();
+const motion=matchMedia('(prefers-reduced-motion:no-preference)');
 let current=0, currentURL='', editing=false;
 function command(action,id=0,value=''){
   window.__tbCommand(action,id,String(value));
@@ -137,7 +149,11 @@ window._tbUpdate=function(tab,selected){
   const previous=current;
   if(previous!==tab.id){
     const old=nodes.get(previous);
-    if(old)markSelected(old,false);
+    if(old){
+      const forward=old.compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING;
+      el.style.setProperty('--from',forward?'-24%':'24%');
+      markSelected(old,false);
+    }
     current=tab.id;
     markSelected(el,true);
     revealActive();
@@ -155,8 +171,14 @@ window._tbRender=function(state,focus){
   }
   state.tabs.forEach((tab,i)=>{
     let el=nodes.get(tab.id);
+    const opening=!el && previous!==0;
     if(!el){el=makeTab(tab.id);nodes.set(tab.id,el);}
     if(list.children[i]!==el)list.insertBefore(el,list.children[i]||null);
+    if(opening && motion.matches){
+      el.animate([{opacity:.3,transform:'translateY(5px)'},{opacity:1,transform:'none'}],
+        {duration:155,easing:'ease-out'});
+    }
+    if(previous!==current && tab.id===current)el.style.removeProperty('--from');
     markSelected(el,tab.id===current);
     updateLabel(el,tab);
   });

@@ -40,6 +40,8 @@ type WebViewPanel struct {
 	closePending    bool
 	shuttingDown    bool
 	saver           *time.Timer
+	saveQueue       chan tabState
+	savesDone       chan struct{}
 	rotationTimer   *time.Timer
 	devToolsPending *browserView
 

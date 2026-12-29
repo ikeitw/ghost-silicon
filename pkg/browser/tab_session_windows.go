@@ -2,6 +2,7 @@ package browser
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 )
 
@@ -12,20 +13,46 @@ func (p *WebViewPanel) scheduleSave() {
 	if p.saver != nil {
 		p.saver.Stop()
 	}
-	p.saver = time.AfterFunc(150*time.Millisecond, func() {
+	// Ignore a callback already posted by a timer that lost the race with Stop.
+	var timer *time.Timer
+	timer = time.AfterFunc(150*time.Millisecond, func() {
 		p.mainWindow.Synchronize(func() {
-			if !p.shuttingDown {
-				p.flushTabs()
+			if !p.shuttingDown && p.saver == timer {
+				p.saver = nil
+				p.enqueueTabs()
 			}
 		})
 	})
+	p.saver = timer
 }
 
-func (p *WebViewPanel) flushTabs() {
+// The UI thread is the only sender. A slow disk can retain at most one
+// pending snapshot in addition to the one already being written.
+func (p *WebViewPanel) enqueueTabs() {
 	if p.userDataDir == "" {
 		return
 	}
-	data, err := json.Marshal(p.tabs)
+	if p.saveQueue == nil {
+		p.saveQueue = make(chan tabState, 1)
+		p.savesDone = make(chan struct{})
+		go func() {
+			defer close(p.savesDone)
+			for state := range p.saveQueue {
+				p.writeTabs(state)
+			}
+		}()
+	}
+	state := p.tabs
+	state.Tabs = slices.Clone(state.Tabs)
+	select {
+	case <-p.saveQueue: // supersede an older pending snapshot
+	default:
+	}
+	p.saveQueue <- state
+}
+
+func (p *WebViewPanel) writeTabs(state tabState) {
+	data, err := json.Marshal(state)
 	if err == nil {
 		err = saveTabs(p.userDataDir, data)
 	}
@@ -42,7 +69,11 @@ func (p *WebViewPanel) shutdownTabs() {
 	if p.saver != nil {
 		p.saver.Stop()
 	}
-	p.flushTabs()
+	p.enqueueTabs()
+	if p.saveQueue != nil {
+		close(p.saveQueue)
+		<-p.savesDone
+	}
 	for _, page := range p.pages {
 		page.Destroy()
 	}

@@ -69,8 +69,8 @@ def connect(pw, folder, pattern, selector):
             browser = pw.chromium.connect_over_cdp(f"ws://127.0.0.1:{port}{endpoint}", timeout=10000)
             while time.monotonic() < deadline:
                 for page in browser.contexts[0].pages:
-                    if page.locator(selector).count():
-                        return page
+                    page.locator(selector).first.wait_for(state='attached', timeout=15000)
+                    return page
                 time.sleep(.1)
         time.sleep(.1)
     raise TimeoutError(selector)

@@ -22,6 +22,5 @@ function render(items){
     l.appendChild(d);
   });
 }
-function refresh(){__ghostGetDownloads().then(function(j){try{render(JSON.parse(j));}catch(_){render([]); }});}
-refresh();setInterval(refresh,1500);
+watchPage(__ghostGetDownloads,render,1500);
 </script>

@@ -57,6 +57,31 @@ def test_toolbar(page):
     assert active.get_attribute("data-id") == "200"
 
 
+def test_live_pages(page):
+    root = UI / "pages"
+    layout = (root / "layout.html").read_text(encoding="utf-8")
+    for name in ("network", "audit", "downloads", "privacy"):
+        body = (root / (name + ".html")).read_text(encoding="utf-8")
+        page.goto("about:blank")
+        page.set_content("""<script>
+            window.reads = 0;
+            window.__ghostGetAuditLog = window.__ghostGetNetworkLog =
+            window.__ghostGetDownloads = window.__ghostGetPrivacyData =
+                async () => { reads++; return "[]"; };
+        </script>""" + layout.replace("{{BODY}}", body).replace("{{CSS}}", ""))
+        assert page.evaluate("reads") == 1
+        page.evaluate("""() => {
+            Object.defineProperty(document, 'hidden', {value:true,configurable:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        assert page.evaluate("reads") == 1
+        page.evaluate("""() => {
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        assert page.evaluate("reads") == 2
+
+
 if __name__ == "__main__":
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -66,7 +91,8 @@ if __name__ == "__main__":
                                     reduced_motion=motion)
             page.on("pageerror", lambda error: errors.append(str(error)))
             test_toolbar(page)
+            test_live_pages(page)
             page.close()
         browser.close()
         assert not errors, errors
-        print("Toolbar checks passed")
+        print("Toolbar and live page checks passed")

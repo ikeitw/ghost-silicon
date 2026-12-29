@@ -7,6 +7,26 @@ function esc(value){
   return node.innerHTML;
 }
 function hex16(n){return '0x'+(n>>>0).toString(16).padStart(8,'0');}
+// Keep hidden tabs idle and keep selections intact when data is unchanged.
+function watchPage(read,render,delay){
+  let timer,last,request=0;
+  async function refresh(){
+    clearTimeout(timer);
+    const id=++request;
+    if(document.hidden)return;
+    try{
+      const data=await read();
+      if(id!==request||document.hidden||data===last)return;
+      render(JSON.parse(data));
+      last=data;
+    }finally{
+      if(id===request&&!document.hidden)timer=setTimeout(refresh,delay);
+    }
+  }
+  document.addEventListener('visibilitychange',refresh);
+  refresh();
+  return refresh;
+}
 </script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}

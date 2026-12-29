@@ -8,22 +8,19 @@
 <div class="card"><h2>Noise Seeds</h2><table id="ns-tbl"></table></div>
 <script>
 function row(k,v){return '<tr><td>'+k+'</td><td>'+esc(v)+'</td></tr>';}
-function refresh(){
-  __ghostGetPrivacyData().then(function(j){
-    var d=JSON.parse(j);
-    document.getElementById('pname').textContent='Profile: '+d.profileName;
-    document.getElementById('bcount').textContent=d.blockedCount||0;
-    document.getElementById('id-tbl').innerHTML=
-      row('User Agent',d.userAgent)+row('Platform',d.platform)+
-      row('Language',d.language)+row('Timezone',d.timezone);
-    document.getElementById('hw-tbl').innerHTML=
-      row('CPU Cores',d.hardwareConcurrency)+row('Device Memory',d.deviceMemory+' GB')+
-      row('GPU Vendor',d.gpuVendor)+row('GPU Renderer',d.gpuRenderer);
-    document.getElementById('ns-tbl').innerHTML=
-      row('Canvas Seed',hex16(d.canvasSeed))+
-      row('Audio Seed',hex16(d.audioSeed))+
-      row('WebGL Seed',hex16(d.webglSeed));
-  });
+function render(d){
+  document.getElementById('pname').textContent='Profile: '+d.profileName;
+  document.getElementById('bcount').textContent=d.blockedCount||0;
+  document.getElementById('id-tbl').innerHTML=
+    row('User Agent',d.userAgent)+row('Platform',d.platform)+
+    row('Language',d.language)+row('Timezone',d.timezone);
+  document.getElementById('hw-tbl').innerHTML=
+    row('CPU Cores',d.hardwareConcurrency)+row('Device Memory',d.deviceMemory+' GB')+
+    row('GPU Vendor',d.gpuVendor)+row('GPU Renderer',d.gpuRenderer);
+  document.getElementById('ns-tbl').innerHTML=
+    row('Canvas Seed',hex16(d.canvasSeed))+
+    row('Audio Seed',hex16(d.audioSeed))+
+    row('WebGL Seed',hex16(d.webglSeed));
 }
-refresh();setInterval(refresh,2000);
+watchPage(__ghostGetPrivacyData,render,2000);
 </script>

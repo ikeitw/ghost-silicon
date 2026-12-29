@@ -11,20 +11,17 @@
 <script>
 function fmt(ts){var d=new Date(ts);return d.toLocaleTimeString();}
 function trunc(s,n){return s.length>n?s.slice(0,n)+'…':s;}
-function refresh(){
-  __ghostGetNetworkLog().then(function(j){
-    var rows=JSON.parse(j);
-    var blocked=rows.filter(function(r){return r.blocked;}).length;
-    document.getElementById('stats').innerHTML=
-      '<span class="stat">'+rows.length+'</span>requests&nbsp;&nbsp;'+
-      '<span class="stat" style="color:#FF8080">'+blocked+'</span>blocked';
-    var tb=document.getElementById('tbody');
-    tb.innerHTML=rows.map(function(r){
-      var cls=r.blocked?'blocked':'allowed';
-      var badge=r.blocked?'<span class="badge b-block">BLOCKED</span>':'<span class="badge b-allow">OK</span>';
-      return '<tr class="'+cls+'"><td>'+fmt(r.ts)+'</td><td>'+esc(r.host)+'</td><td>'+badge+'</td><td>'+esc(trunc(r.url,120))+'</td></tr>';
-    }).join('');
-  });
+function render(rows){
+  var blocked=rows.filter(function(r){return r.blocked;}).length;
+  document.getElementById('stats').innerHTML=
+    '<span class="stat">'+rows.length+'</span>requests&nbsp;&nbsp;'+
+    '<span class="stat" style="color:#FF8080">'+blocked+'</span>blocked';
+  var tb=document.getElementById('tbody');
+  tb.innerHTML=rows.map(function(r){
+    var cls=r.blocked?'blocked':'allowed';
+    var badge=r.blocked?'<span class="badge b-block">BLOCKED</span>':'<span class="badge b-allow">OK</span>';
+    return '<tr class="'+cls+'"><td>'+fmt(r.ts)+'</td><td>'+esc(r.host)+'</td><td>'+badge+'</td><td>'+esc(trunc(r.url,120))+'</td></tr>';
+  }).join('');
 }
-refresh();setInterval(refresh,1500);
+const refresh=watchPage(__ghostGetNetworkLog,render,1500);
 </script>

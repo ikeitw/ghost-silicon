@@ -31,7 +31,17 @@ function watchPage(read,render,delay){
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Segoe UI',system-ui,sans-serif;background:linear-gradient(145deg,#13272f,#101620 55%,#161f33);color:#eef6ff;color-scheme:dark;min-height:100vh}
-.page{max-width:800px;margin:0 auto;padding:24px}
+:root{--accent:#71e5cb;--secondary:#acbbcc}
+.page{max-width:800px;margin:0 auto;padding:clamp(12px,4vw,24px);overflow-wrap:anywhere}
+button,input,select{font-family:inherit;min-width:0}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#q{flex:1;padding:10px 14px;border:1px solid #ffffff30;border-radius:9px;background:#101820;color:inherit;font-size:14px;outline:none}
+#q:focus{border-color:var(--accent);box-shadow:0 0 0 3px #71e5cb18}
+.empty{text-align:center;color:var(--secondary);padding:40px 10px;font-size:14px}
+.subtitle{font-size:13px;color:var(--secondary);margin-top:-14px;margin-bottom:20px}
+@media(prefers-reduced-motion:no-preference){
+  button,.bm,.he,input,select{transition:background-color .14s,border-color .14s,color .14s,box-shadow .14s}
+}
 h1{font-size:1.8rem;font-weight:700;color:#94edda;letter-spacing:-.03em;margin-bottom:20px}
 {{CSS}}
 @media(prefers-reduced-motion:no-preference){

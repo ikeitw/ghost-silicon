@@ -1,11 +1,8 @@
 .toolbar{display:flex;gap:10px;margin-bottom:16px}
-#q{flex:1;padding:10px 16px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(255,255,255,.08);color:#fff;font-size:14px;outline:none}
-#q:focus{border-color:rgba(130,150,255,.7)}
 .bm{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:8px;background:rgba(255,255,255,.05);margin-bottom:6px}
 .bm:hover{background:rgba(255,255,255,.09)}
 .bm-info{flex:1;min-width:0;cursor:pointer}
 .bm-title{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bm-url{font-size:11px;color:rgba(255,255,255,.4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
-.bm-del{background:transparent;border:none;color:rgba(255,255,255,.3);font-size:14px;cursor:pointer;padding:4px 6px;border-radius:4px}
+.bm-url{font-size:11px;color:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.bm-del{background:transparent;border:none;color:var(--secondary);font-size:14px;cursor:pointer;padding:4px 6px;border-radius:4px}
 .bm-del:hover{background:rgba(220,30,30,.3);color:#fff}
-.empty{text-align:center;opacity:.4;padding:40px;font-size:14px}

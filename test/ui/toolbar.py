@@ -85,15 +85,22 @@ def test_overlay(page):
 def test_live_pages(page):
     root = UI / "pages"
     layout = (root / "layout.html").read_text(encoding="utf-8")
-    for name in ("network", "audit", "downloads", "privacy"):
+    for name in ("network", "audit", "downloads", "privacy", "profiles",
+                 "settings", "bookmarks", "history"):
+        css = (root / (name + ".css")).read_text(encoding="utf-8")
         body = (root / (name + ".html")).read_text(encoding="utf-8")
         page.goto("about:blank")
         page.set_content("""<script>
             window.reads = 0;
+            window.__ghostGetHistory = window.__ghostGetBookmarks =
+            window.__ghostListProfiles = window.__ghostGetProfile =
             window.__ghostGetAuditLog = window.__ghostGetNetworkLog =
             window.__ghostGetDownloads = window.__ghostGetPrivacyData =
                 async () => { reads++; return "[]"; };
-        </script>""" + layout.replace("{{BODY}}", body).replace("{{CSS}}", ""))
+        </script>""" + layout.replace("{{BODY}}", body).replace("{{CSS}}", css))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), name
+        if name in ("profiles", "settings", "bookmarks", "history"):
+            continue
         assert page.evaluate("reads") == 1
         page.evaluate("""() => {
             Object.defineProperty(document, 'hidden', {value:true,configurable:true});
@@ -117,6 +124,7 @@ if __name__ == "__main__":
             page.on("pageerror", lambda error: errors.append(str(error)))
             test_toolbar(page)
             test_overlay(page)
+            page.set_viewport_size({"width": 330, "height": 520})
             test_live_pages(page)
             page.close()
         browser.close()

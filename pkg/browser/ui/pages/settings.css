@@ -1,12 +1,18 @@
-.prof-name{font-size:13px;color:rgba(255,255,255,.45);margin-top:-14px;margin-bottom:24px}
+.prof-name{font-size:13px;color:var(--secondary);margin-top:-14px;margin-bottom:24px}
 .section{background:rgba(255,255,255,.05);border-radius:10px;padding:16px 20px;margin-bottom:16px}
-.section h2{font-size:13px;font-weight:600;color:#A080FF;text-transform:uppercase;letter-spacing:.05em;margin-bottom:14px}
+.section h2{font-size:13px;font-weight:600;color:var(--accent);text-transform:uppercase;letter-spacing:.05em;margin-bottom:14px}
 .field{display:flex;align-items:center;margin-bottom:10px}
 .field label{width:160px;font-size:13px;color:rgba(255,255,255,.6);flex-shrink:0}
 .field input,.field select{flex:1;padding:7px 12px;border:1px solid rgba(255,255,255,.15);border-radius:6px;background:rgba(255,255,255,.07);color:#fff;font-size:13px;outline:none}
-.field input:focus,.field select:focus{border-color:rgba(130,150,255,.7)}
-.seed-val{font-family:monospace;font-size:12px;color:rgba(255,255,255,.5);flex:1}
+.field input:focus,.field select:focus{border-color:var(--accent)}
+.seed-val{font-family:monospace;font-size:12px;color:var(--secondary);flex:1}
 .save-row{display:flex;justify-content:flex-end;margin-top:8px}
-.save-btn{padding:10px 28px;background:linear-gradient(90deg,#6A40FF,#A080FF);border:none;color:#fff;font-size:14px;font-weight:600;border-radius:8px;cursor:pointer}
+.save-btn{padding:10px 28px;background:var(--accent);border:none;color:#102423;font-size:14px;font-weight:600;border-radius:8px;cursor:pointer}
 .save-btn:hover{opacity:.85}
-#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:rgba(160,128,255,.9);color:#fff;padding:10px 24px;border-radius:8px;font-size:13px;display:none;z-index:999}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#204842;color:#fff;padding:10px 24px;border-radius:8px;font-size:13px;display:none;z-index:999}
+
+@media(max-width:520px){
+  .field{flex-direction:column;align-items:stretch;gap:6px}
+  .field input,.field select{width:100%;flex:auto}
+  #toast{width:max-content;max-width:90vw}
+}

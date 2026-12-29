@@ -8,11 +8,11 @@
    pending.get(id)(value);
    pending.delete(id);
  };
- window.__gsBind = (name,returns) => {
+ window.__gsBind = (name,returns,method=name) => {
    window[name] = (...args) => {
      const id = returns ? ++seq : 0;
      const result = returns ? new Promise(resolve => pending.set(id,resolve)) : Promise.resolve();
-     window.chrome.webview.postMessage(JSON.stringify({name,args,id,doc}));
+     window.chrome.webview.postMessage(JSON.stringify({name:method,args,id,doc}));
      return result;
    };
  };

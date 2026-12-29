@@ -49,7 +49,7 @@ type profileListItem struct {
 }
 
 func (p *WebViewPanel) bindProfile(wv *browserView) {
-	wv.Bind("__ghostGetPrivacyData", func() string {
+	wv.bindInternal("__ghostGetPrivacyData", func() string {
 		cfg := p.buildConfig()
 		prof := p.br.Profile()
 		d := privacyData{
@@ -63,7 +63,7 @@ func (p *WebViewPanel) bindProfile(wv *browserView) {
 		b, _ := json.Marshal(d)
 		return string(b)
 	})
-	wv.Bind("__ghostGetProfile", func() string {
+	wv.bindInternal("__ghostGetProfile", func() string {
 		cfg := p.buildConfig()
 		prof := p.br.Profile()
 		d := profileDataFull{
@@ -77,7 +77,7 @@ func (p *WebViewPanel) bindProfile(wv *browserView) {
 		b, _ := json.Marshal(d)
 		return string(b)
 	})
-	wv.Bind("__ghostSaveProfile", func(jsonStr string) bool {
+	wv.bindInternal("__ghostSaveProfile", func(jsonStr string) bool {
 		var cfg profileDataFull
 		if err := json.Unmarshal([]byte(jsonStr), &cfg); err != nil {
 			return false
@@ -102,7 +102,7 @@ func (p *WebViewPanel) bindProfile(wv *browserView) {
 		}
 		return true
 	})
-	wv.Bind("__ghostListProfiles", func() string {
+	wv.bindInternal("__ghostListProfiles", func() string {
 		activeID := p.br.Profile().ID
 		var items []profileListItem
 		if p.identityStore != nil {
@@ -128,7 +128,7 @@ func (p *WebViewPanel) bindProfile(wv *browserView) {
 		b, _ := json.Marshal(items)
 		return string(b)
 	})
-	wv.Bind("__ghostSwitchProfile", func(id string) bool {
+	wv.bindInternal("__ghostSwitchProfile", func(id string) bool {
 		if p.identityStore == nil {
 			return false
 		}

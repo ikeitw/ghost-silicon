@@ -75,3 +75,15 @@ func TestWebViewBindings(t *testing.T) {
 		t.Fatal("controller Close binding has changed")
 	}
 }
+
+func TestInternalBindingRequiresViewKey(t *testing.T) {
+	v := &browserView{internalKey: "own-key", handlers: map[string]reflect.Value{}}
+	calls := 0
+	v.bindInternal("__ghostClearHistory", func() { calls++ })
+	for _, name := range []string{"__ghostClearHistory", "other-key__ghostClearHistory", "own-key__ghostClearHistory"} {
+		v.receive(`{"name":"` + name + `","args":[]}`)
+	}
+	if calls != 1 {
+		t.Fatalf("internal handler called %d times", calls)
+	}
+}

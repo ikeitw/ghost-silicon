@@ -12,7 +12,7 @@ These are ideas for future work, with no release dates or priority commitments. 
 
 ## Privacy and permissions
 
-- Restrict privileged [page bindings](security-model.md) to trusted internal documents and test rejection from ordinary web pages.
+- Move the download shelf out of [page content](security-model.md) so websites cannot observe its contents.
 - Connect native permission requests to per-site prompts and profile policy.
 - Explore HTTPS-only navigation, certificate error handling and browser-level proxy settings. Verify the effect on actual [WebView2 requests](network-layer.md).
 - Add controls for rotation and a diagnostic page comparing observed document values with the selected identity.

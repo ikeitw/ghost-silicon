@@ -11,10 +11,10 @@ The [request callback](network-layer.md) can substitute responses for matching U
 | Entry point | Boundary |
 | --- | --- |
 | [Toolbar](../pkg/browser/toolbar_bindings_windows.go) | A dedicated view sends commands to the tab manager. Go validates navigation targets and tab IDs. |
-| [Content views](../pkg/browser/content_windows.go) | Each live page receives bindings for navigation, library data, profiles and diagnostics. Some actions check the active view. These checks do not authenticate the document's origin. |
+| [Content views](../pkg/browser/content_windows.go) | Page actions include link opening, recording visits and reporting downloads. Some actions also check the active view. Clipboard reads are no longer granted automatically by the tab constructor. |
 | [Session pipe](bridge-model.md) | Access uses the current Windows user's security descriptor. Other processes running as that user may also connect. A permission query reports a profile value. It does not enforce a native WebView2 permission decision. |
 
-The content bindings include [history operations](../pkg/browser/content_bindings_windows.go) and [identity changes](../pkg/browser/profile_bindings_windows.go). Treat these as exposed to page content when assessing whether to browse untrusted sites. The browser has no general origin restriction on these bindings.
+The [view wrapper](../pkg/browser/tab_view_windows.go) assigns a random key per tab. Only generated internal HTML registers the keyed methods for library reads, history deletion, diagnostics, folder opening and [profile changes](../pkg/browser/profile_bindings_windows.go). External documents do not receive these method names. This relies on keeping internal HTML and the key private. The download shelf still renders in the current page and page scripts can observe its contents.
 
 ## What survives a restart
 

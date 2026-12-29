@@ -275,7 +275,7 @@ func (p *WebViewPanel) showPage(page *browserView, focusAddress bool) {
 
 func (p *WebViewPanel) navigatePageOn(page *browserView, raw string) {
 	if strings.HasPrefix(raw, "ghost://") {
-		raw = "data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(p.ghostPageHTML(raw)))
+		raw = "data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(page.internalHTML(p.ghostPageHTML(raw))))
 	}
 	page.Navigate(raw)
 }

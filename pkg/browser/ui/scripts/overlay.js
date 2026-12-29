@@ -23,7 +23,7 @@ function _dlMountShelf(){
   }
 }
 const motion=matchMedia('(prefers-reduced-motion:no-preference)');
-let shelfOpen=false,closeTimer,request=0;
+let shelfOpen=false,closeTimer;
 function showShelf(open){
   clearTimeout(closeTimer);
   shelfOpen=open;
@@ -31,20 +31,13 @@ function showShelf(open){
   _dlShelf.style.transitionDuration=motion.matches?'.18s':'0s';
   _dlShelf.style.transform=open?'translateY(0)':'translateY(100%)';
 }
-function _dlClose(){++request;showShelf(false);}
+function _dlClose(){showShelf(false);}
 window._gsDlClose=_dlClose;
-window._gsDlToggle=async function(){
+window._gsDlToggle=function(items){
   if(shelfOpen){_dlClose();return;}
-  _dlMountShelf();
-  showShelf(true);
-  const id=++request;
-  try{
-    const data=await __ghostGetDownloads();
-    if(id===request)window._dlPush(JSON.parse(data),true);
-  }catch(_){if(id===request)_dlClose();}
+  window._dlPush(items,true);
 };
 window._dlPush=function(items,manual=false){
-  ++request;
   _dlMountShelf();
   showShelf(true);
   var hdr=document.getElementById('_gs_dl_hdr_row');

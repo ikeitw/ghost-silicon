@@ -36,7 +36,7 @@ func (p *WebViewPanel) bindPageActions(wv *browserView) {
 			}
 		})
 	})
-	wv.Bind("__ghostStart", func(text string) {
+	wv.bindInternal("__ghostStart", func(text string) {
 		if wv != p.wv || p.InitialURL() != defaultHomeURL {
 			return
 		}
@@ -46,19 +46,19 @@ func (p *WebViewPanel) bindPageActions(wv *browserView) {
 }
 
 func (p *WebViewPanel) bindLibrary(wv *browserView) {
-	wv.Bind("__ghostRemoveBookmark", func(url string) bool { return p.bookmarks.RemoveByURL(url) == nil })
-	wv.Bind("__ghostGetBookmarks", func() string {
+	wv.bindInternal("__ghostRemoveBookmark", func(url string) bool { return p.bookmarks.RemoveByURL(url) == nil })
+	wv.bindInternal("__ghostGetBookmarks", func() string {
 		data, _ := json.Marshal(p.bookmarks.All())
 		return string(data)
 	})
 	wv.Bind("__ghostRecordHistory", func(url, title string) { p.browsingHist.Record(url, title) })
-	wv.Bind("__ghostGetHistory", func() string {
+	wv.bindInternal("__ghostGetHistory", func() string {
 		data, _ := json.Marshal(p.browsingHist.All())
 		return string(data)
 	})
-	wv.Bind("__ghostDeleteHistoryEntry", func(url string) bool { p.browsingHist.DeleteByURL(url); return true })
-	wv.Bind("__ghostClearHistory", func() bool { p.browsingHist.Clear(); return true })
-	wv.Bind("__ghostGetDownloads", func() string {
+	wv.bindInternal("__ghostDeleteHistoryEntry", func(url string) bool { p.browsingHist.DeleteByURL(url); return true })
+	wv.bindInternal("__ghostClearHistory", func() bool { p.browsingHist.Clear(); return true })
+	wv.bindInternal("__ghostGetDownloads", func() string {
 		data, _ := json.Marshal(p.dlMgr.All())
 		return string(data)
 	})
@@ -66,7 +66,7 @@ func (p *WebViewPanel) bindLibrary(wv *browserView) {
 		dir := filepath.Join(p.userDataDir, "Downloads")
 		return p.dlMgr.Start(url, filename, filepath.Join(dir, filename), total)
 	})
-	wv.Bind("__ghostOpenFolder", func(path string) {
+	wv.bindInternal("__ghostOpenFolder", func(path string) {
 		if path != "" {
 			_ = exec.Command("explorer", "/select,", path).Start()
 		}
@@ -74,12 +74,12 @@ func (p *WebViewPanel) bindLibrary(wv *browserView) {
 }
 
 func (p *WebViewPanel) bindDiagnostics(wv *browserView) {
-	wv.Bind("__ghostGetNetworkLog", func() string {
+	wv.bindInternal("__ghostGetNetworkLog", func() string {
 		b, _ := json.Marshal(p.netLog.snapshot())
 		return string(b)
 	})
-	wv.Bind("__ghostClearNetworkLog", func() bool { p.netLog.clear(); return true })
-	wv.Bind("__ghostGetAuditLog", func() string {
+	wv.bindInternal("__ghostClearNetworkLog", func() bool { p.netLog.clear(); return true })
+	wv.bindInternal("__ghostGetAuditLog", func() string {
 		b, _ := json.Marshal(p.auditLog.snapshot())
 		return string(b)
 	})

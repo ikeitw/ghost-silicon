@@ -62,18 +62,14 @@ def test_overlay(page):
     page.set_content((UI / "newtab.html").read_text(encoding="utf-8"))
     script = (UI / "scripts" / "overlay.js").read_text(encoding="utf-8")
     page.add_script_tag(content=script.replace("GS_SEARCH_URL", "null"))
-    page.evaluate("window.__ghostGetDownloads = async () => '[]'")
     page.evaluate("_gsDlToggle()")
     shelf = page.locator("#_gs_dl_shelf")
     assert "No downloads yet." in shelf.text_content()
     page.evaluate("_gsDlToggle()")
     assert shelf.evaluate("el => el.inert")
-    page.evaluate("""() => {
-        __ghostGetDownloads = () => new Promise(resolve => window.finish = resolve);
-        _gsDlToggle();
-        _gsDlToggle();
-        finish('[]');
-    }""")
+    page.evaluate("_gsDlToggle([{Filename:'sample.txt',State:1}])")
+    assert "sample.txt" in shelf.text_content()
+    page.evaluate("_gsDlToggle()")
     assert shelf.evaluate("el => el.inert")
     page.mouse.click(180, 62, button="right")
     menu = page.locator("#_gs_ctx")

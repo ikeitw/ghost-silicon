@@ -8,7 +8,7 @@ create or resume a browser profile.
 profile selection, page loading, tab switching and shutdown.
 
 **Before browsing untrusted sites**, review the [security boundaries](docs/security-model.md).
-Content pages receive bindings for history and profile operations without a general origin check.
+The browser injects scripts for navigation and overlays into content pages.
 
 ## Run on Windows
 

@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"encoding/json"
 	"unsafe"
 
 	"github.com/lxn/win"
@@ -60,7 +61,10 @@ func (p *WebViewPanel) bindToolbar() {
 	})
 	p.toolbarWv.Bind("__tbToggleDownloads", func() {
 		p.mainWindow.Synchronize(func() {
-			p.wv.Eval("if(typeof _gsDlToggle==='function')_gsDlToggle();")
+			data, err := json.Marshal(p.dlMgr.All())
+			if err == nil && !p.shuttingDown {
+				p.wv.Eval("window._gsDlToggle?.(" + string(data) + ")")
+			}
 		})
 	})
 	p.toolbarWv.Bind("__tbOnLoad", func() { p.renderTabs(false) })

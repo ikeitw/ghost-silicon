@@ -36,6 +36,9 @@ func (p *WebViewPanel) flushTabs() {
 
 func (p *WebViewPanel) shutdownTabs() {
 	p.shuttingDown = true
+	if p.rotationTimer != nil {
+		p.rotationTimer.Stop()
+	}
 	if p.saver != nil {
 		p.saver.Stop()
 	}

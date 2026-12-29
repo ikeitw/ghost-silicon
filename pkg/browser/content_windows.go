@@ -53,14 +53,9 @@ func (p *WebViewPanel) watchRequests(wv *browserView) {
 				}
 			}
 			// on_request_count rotation: fire on the UI thread when threshold hit.
-			if p.rotState != nil {
-				if newProf, rotated := p.rotState.IncrementRequests(); rotated {
-					mw := p.mainWindow
-					mw.Synchronize(func() {
-						p.br.UpdateProfile(newProf)
-						_ = p.injectPolyfill()
-						p.auditLog.record("rotation", "request-count rotation → "+newProf.Name)
-					})
+			if state := p.rotState; state != nil {
+				if prof, rotated := state.IncrementRequests(); rotated {
+					p.mainWindow.Synchronize(func() { p.applyRotation(state, prof, "request-count") })
 				}
 			}
 		}

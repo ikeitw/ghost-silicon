@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	webview2 "github.com/jchv/go-webview2"
+
+	"ghost-silicon/pkg/identity"
 )
 
 type profileConfig struct {
@@ -99,4 +102,32 @@ func (p *WebViewPanel) injectPolyfillOn(wv webview2.WebView) error {
 	wv.Init(strings.Replace(identityScript, "GS_PROFILE_JSON", string(cfgJSON), 1))
 	p.log.Info("polyfill injected", "profile_id", p.br.Profile().ID)
 	return nil
+}
+
+// Look up the current state on the UI thread, since a profile switch
+// replaces it. Only one check can be queued at a time.
+func (p *WebViewPanel) scheduleRotation() {
+	if p.shuttingDown || p.rotState == nil || p.rotPolicy.Trigger != identity.RotationOnInterval {
+		return
+	}
+	p.rotationTimer = time.AfterFunc(10*time.Second, func() {
+		p.mainWindow.Synchronize(func() {
+			if p.shuttingDown || p.rotState == nil {
+				return
+			}
+			if prof, rotated := p.rotState.CheckInterval(); rotated {
+				p.applyRotation(p.rotState, prof, "interval")
+			}
+			p.scheduleRotation()
+		})
+	})
+}
+
+func (p *WebViewPanel) applyRotation(state *identity.RotationState, prof *identity.Profile, trigger string) {
+	if p.shuttingDown || state != p.rotState || state.Current() != prof {
+		return
+	}
+	p.br.UpdateProfile(prof)
+	p.UpdateProfile()
+	p.auditLog.record("rotation", trigger+" rotation → "+prof.Name)
 }

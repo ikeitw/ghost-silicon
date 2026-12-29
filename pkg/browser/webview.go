@@ -40,6 +40,7 @@ type WebViewPanel struct {
 	closePending    bool
 	shuttingDown    bool
 	saver           *time.Timer
+	rotationTimer   *time.Timer
 	devToolsPending *browserView
 
 	wndProcCb       uintptr // keeps subclassed WndProc callback alive (GC guard)
@@ -108,20 +109,6 @@ func NewWebViewPanel(
 					br.UpdateProfile(newProf)
 					p.auditLog.record("rotation", "session rotation → "+newProf.Name)
 				}
-			} else if rotPolicy.Trigger == identity.RotationOnInterval {
-				go func() {
-					ticker := time.NewTicker(10 * time.Second)
-					defer ticker.Stop()
-					for range ticker.C {
-						if newProf, rotated := rs.CheckInterval(); rotated {
-							mw.Synchronize(func() {
-								br.UpdateProfile(newProf)
-								_ = p.injectPolyfill()
-								p.auditLog.record("rotation", "interval rotation → "+newProf.Name)
-							})
-						}
-					}
-				}()
 			}
 		}
 	}
@@ -180,6 +167,7 @@ func NewWebViewPanel(
 	p.layout()
 	searchJSON, _ := json.Marshal(p.searchEngineURL)
 	html := strings.Replace(toolbarHTML, "GS_SEARCH_URL", string(searchJSON), 1)
+	p.scheduleRotation()
 	p.toolbarWv.Navigate("data:text/html;base64," + base64.StdEncoding.EncodeToString([]byte(html)))
 	return p, nil
 }

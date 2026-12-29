@@ -35,7 +35,8 @@ type WebViewPanel struct {
 	toolbarWv       *browserView
 	tabs            tabState
 	pages           map[int]*browserView
-	pending         []func()
+	pending         []tabCommand
+	switchTimer     *time.Timer
 	busy            bool
 	closePending    bool
 	shuttingDown    bool

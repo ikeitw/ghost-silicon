@@ -6,9 +6,36 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lxn/win"
 )
+
+type tabCommand struct {
+	action string
+	id     int
+	value  string
+	step   int
+}
+
+// Only combine adjacent relative switches. A close, move, absolute selection
+// or address command must observe the selection reached before it.
+func (p *WebViewPanel) appendCommand(cmd tabCommand) {
+	switch cmd.action {
+	case "next":
+		cmd.step = 1
+	case "previous":
+		cmd.step = -1
+	}
+	if cmd.step != 0 {
+		cmd.action = "step"
+		if n := len(p.pending); n > 0 && p.pending[n-1].action == "step" {
+			p.pending[n-1].step += cmd.step
+			return
+		}
+	}
+	p.pending = append(p.pending, cmd)
+}
 
 // WebView2 pumps a nested message loop while creating a controller. Return
 // from its event handler before opening a page, then drain commands in order.
@@ -17,25 +44,59 @@ func (p *WebViewPanel) queueCommand(action string, id int, value string) {
 		if p.shuttingDown || p.closePending {
 			return
 		}
-		p.pending = append(p.pending, func() { p.command(action, id, value) })
+		p.appendCommand(tabCommand{action: action, id: id, value: value})
 		if p.busy {
 			return
 		}
-		p.busy = true
-		defer p.finishCommands()
-		for len(p.pending) > 0 && !p.shuttingDown && !p.closePending {
-			next := p.pending[0]
-			p.pending[0] = nil
-			p.pending = p.pending[1:]
-			next()
+		if action == "next" || action == "previous" {
+			// A fixed window bounds latency even while the shortcut is held.
+			if p.switchTimer == nil {
+				var timer *time.Timer
+				timer = time.AfterFunc(5*time.Millisecond, func() {
+					p.mainWindow.Synchronize(func() {
+						if p.switchTimer == timer {
+							p.drainCommands()
+						}
+					})
+				})
+				p.switchTimer = timer
+			}
+			return
 		}
+		p.drainCommands()
 	})
+}
+
+func (p *WebViewPanel) drainCommands() {
+	if p.busy || p.shuttingDown || p.closePending {
+		return
+	}
+	if p.switchTimer != nil {
+		p.switchTimer.Stop()
+		p.switchTimer = nil
+	}
+	p.busy = true
+	defer p.finishCommands()
+	for len(p.pending) > 0 && !p.shuttingDown && !p.closePending {
+		cmd := p.pending[0]
+		p.pending[0] = tabCommand{}
+		p.pending = p.pending[1:]
+		if cmd.action == "step" {
+			n := len(p.tabs.Tabs)
+			i := (p.tabs.index(p.tabs.Current) + cmd.step%n + n) % n
+			p.command("select", p.tabs.Tabs[i].ID, "")
+		} else {
+			p.command(cmd.action, cmd.id, cmd.value)
+		}
+	}
 }
 
 func (p *WebViewPanel) finishCommands() {
 	p.busy = false
 	if p.closePending {
 		win.PostMessage(p.wvHWND, win.WM_CLOSE, 0, 0)
+	} else if len(p.pending) > 0 && !p.shuttingDown {
+		p.mainWindow.Synchronize(p.drainCommands)
 	}
 }
 
@@ -74,24 +135,14 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 			focusAddress = raw == defaultHomeURL
 			p.showPage(page, focusAddress)
 		}
-	case "next", "previous", "number":
-		n := len(p.tabs.Tabs)
-		i := p.tabs.index(p.tabs.Current)
-		switch action {
-		case "next":
-			i = (i + 1) % n
-		case "previous":
-			i = (i + n - 1) % n
-		case "number":
-			i = id - 1
-			if id == 9 {
-				i = n - 1
-			}
-			if i < 0 || i >= n {
-				return
-			}
+	case "number":
+		if id == 9 {
+			id = len(p.tabs.Tabs)
 		}
-		err = p.activateTab(p.tabs.Tabs[i].ID)
+		if id < 1 || id > len(p.tabs.Tabs) {
+			return
+		}
+		err = p.activateTab(p.tabs.Tabs[id-1].ID)
 	case "select":
 		err = p.activateTab(id)
 	case "close":
@@ -158,7 +209,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		return
 	}
 	switch action {
-	case "next", "previous", "number", "select":
+	case "number", "select":
 		if previousID == p.tabs.Current {
 			return
 		}

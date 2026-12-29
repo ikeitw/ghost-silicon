@@ -59,3 +59,17 @@ func TestPendingDevToolsIntent(t *testing.T) {
 		t.Fatal("queued request did not cancel")
 	}
 }
+
+func TestRelativeSwitchOrdering(t *testing.T) {
+	var p WebViewPanel
+	for i := 0; i < 201; i++ {
+		p.appendCommand(tabCommand{action: "next"})
+	}
+	for _, action := range []string{"previous", "close", "previous", "previous", "address"} {
+		p.appendCommand(tabCommand{action: action})
+	}
+	if len(p.pending) != 4 || p.pending[0].step != 200 || p.pending[1].action != "close" ||
+		p.pending[2].step != -2 || p.pending[3].action != "address" {
+		t.Fatalf("unexpected switch ordering: %+v", p.pending)
+	}
+}

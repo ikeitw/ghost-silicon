@@ -66,6 +66,9 @@ func (p *WebViewPanel) shutdownTabs() {
 		return
 	}
 	p.shuttingDown = true
+	if p.switchTimer != nil {
+		p.switchTimer.Stop()
+	}
 	if p.rotationTimer != nil {
 		p.rotationTimer.Stop()
 	}

@@ -45,6 +45,7 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 	}
 	var err error
 	focusAddress := false
+	previousID := p.tabs.Current
 	switch action {
 	case "new", "open", "background":
 		raw := defaultHomeURL
@@ -156,7 +157,17 @@ func (p *WebViewPanel) command(action string, id int, value string) {
 		p.renderTabs(false)
 		return
 	}
-	p.renderTabs(focusAddress)
+	switch action {
+	case "next", "previous", "number", "select":
+		if previousID == p.tabs.Current {
+			return
+		}
+		p.renderTab(p.tabs.Tabs[p.tabs.index(p.tabs.Current)])
+	case "navigate":
+		p.renderTab(p.tabs.Tabs[p.tabs.index(id)])
+	default:
+		p.renderTabs(focusAddress)
+	}
 	p.scheduleSave()
 }
 
@@ -166,6 +177,10 @@ func (p *WebViewPanel) activateTab(id int) error {
 		return nil
 	}
 	page := p.pages[id]
+	if page != nil && page == p.wv {
+		page.engine.Focus()
+		return nil
+	}
 	if page == nil {
 		var err error
 		page, err = p.newPage()
@@ -237,7 +252,7 @@ func (p *WebViewPanel) pageChanged(page *browserView, raw, title string) {
 				p.OnURLChange(raw)
 			}
 		}
-		p.renderTabs(false)
+		p.renderTab(p.tabs.Tabs[i])
 		p.scheduleSave()
 		return
 	}
@@ -249,7 +264,24 @@ func (p *WebViewPanel) renderTabs(focus bool) {
 		return
 	}
 	p.toolbarWv.Eval(fmt.Sprintf("window._tbRender?.(%s,%t)", data, focus))
-	title := p.tabs.Tabs[p.tabs.index(p.tabs.Current)].Title
+	p.setWindowTitle(p.tabs.Tabs[p.tabs.index(p.tabs.Current)].Title)
+}
+
+// Selection and navigation leave the strip order intact. Avoid encoding and
+// reconciling every other tab when one document changes its title.
+func (p *WebViewPanel) renderTab(tab tabEntry) {
+	data, err := json.Marshal(tab)
+	if err != nil || p.shuttingDown {
+		return
+	}
+	active := tab.ID == p.tabs.Current
+	p.toolbarWv.Eval(fmt.Sprintf("window._tbUpdate?.(%s,%t)", data, active))
+	if active {
+		p.setWindowTitle(tab.Title)
+	}
+}
+
+func (p *WebViewPanel) setWindowTitle(title string) {
 	p.toolbarWv.SetTitle(title + " — Ghost-Silicon")
 	if p.OnTitleChange != nil {
 		p.OnTitleChange(title)

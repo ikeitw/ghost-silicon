@@ -1,0 +1,66 @@
+"""Run with Python, Playwright and its Chromium browser installed."""
+
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+
+UI = Path(__file__).resolve().parents[2] / "pkg" / "browser" / "ui"
+
+
+def test_toolbar(page):
+    html = (UI / "toolbar.html").read_text(encoding="utf-8")
+    page.set_content("""<script>
+        window.commands = [];
+        window.__tbOnLoad = () => {};
+        window.__tbCommand = (...args) => commands.push(args);
+        window.__tbIsMaximized = window.__tbIsBookmarked = async () => false;
+        window.__tbGetBlockedCount = async () => 0;
+    </script>""" + html.replace("GS_SEARCH_URL", "null"))
+    page.evaluate("""() => {
+        window.tabs = Array.from({length: 200}, (_, i) => ({
+            id: i+1, title: 'Page '+i, url: 'https://example.com/'+i
+        }));
+        _tbRender({tabs,current:1},false);
+    }""")
+    page.locator("#addr").fill("unfinished search")
+    page.evaluate("""() => {
+        tablist.scrollLeft = 800;
+        tabs[8].title = "background";
+        _tbUpdate(tabs[8],false);
+        tabs.push({id:201,title:"New Tab",url:"ghost://newtab"});
+        _tbRender({tabs,current:1},false);
+    }""")
+    assert page.locator("#addr").input_value() == "unfinished search"
+    assert page.evaluate("tablist.scrollLeft") == 800
+    assert page.locator('[data-id="9"] span').text_content() == "background"
+    page.evaluate("""() => {
+        for (const tab of tabs) _tbUpdate(tab,true);
+    }""")
+    active = page.locator('.tab.active[aria-selected="true"]')
+    assert active.count() == 1 and active.get_attribute("data-id") == "201"
+    assert page.locator("#addr").input_value() == ""
+    assert page.evaluate("""() => {
+        const a = document.querySelector('.active').getBoundingClientRect();
+        const b = tablist.getBoundingClientRect();
+        return a.left >= b.left - 1 && a.right <= b.right + 1;
+    }""")
+    active.locator("button").click()
+    assert page.evaluate("commands.pop()") == ["close", 201, ""]
+    page.evaluate("() => { tabs.pop(); _tbRender({tabs,current:200},false); }")
+    assert page.locator("#addr").input_value() == "https://example.com/199"
+    assert active.get_attribute("data-id") == "200"
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        errors = []
+        for width, motion in [(1100, "no-preference"), (420, "reduce")]:
+            page = browser.new_page(viewport={"width": width, "height": 82},
+                                    reduced_motion=motion)
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            test_toolbar(page)
+            page.close()
+        browser.close()
+        assert not errors, errors
+        print("Toolbar checks passed")

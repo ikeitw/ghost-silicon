@@ -100,13 +100,55 @@ function revealActive(){
   const el=nodes.get(current);
   if(el)el.scrollIntoView({block:'nearest',inline:'nearest'});
 }
+function markSelected(el,selected){
+  if(el.getAttribute('aria-selected')===String(selected))return;
+  el.classList.toggle('active',selected);
+  el.setAttribute('aria-selected',selected);
+  el.tabIndex=selected?0:-1;
+  el.querySelector('button').tabIndex=selected?0:-1;
+}
+function updateLabel(el,tab){
+  const label=el.querySelector('span');
+  if(el.dataset.url===tab.url && label.textContent===tab.title)return;
+  el.dataset.url=tab.url;
+  if(label.textContent!==tab.title)label.textContent=tab.title;
+  label.title=tab.title;
+  const internal=tab.url.startsWith('ghost://');
+  if(el.dataset.internal!==String(internal)){
+    el.dataset.internal=internal;
+    el.querySelector('path').setAttribute('d',internal?'M4 20V10a8 8 0 1 1 16 0v10l-4-3-4 3-4-3z M9 10v2m6-2v2':'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-8 10 0 20 8-10 0-20');
+  }
+}
+function syncAddress(active,previous,focus){
+  if(previous!==current||focus)editing=false;
+  if(previous!==current&&!focus)addr.blur();
+  if(currentURL!==active.url || previous!==current || focus){
+    currentURL=active.url;
+    if(!editing)displayURL();
+    _bmUpdate();
+  }
+  if(focus)focusAddress();
+}
+window._tbUpdate=function(tab,selected){
+  const el=nodes.get(tab.id);
+  if(!el)return;
+  updateLabel(el,tab);
+  if(!selected)return;
+  const previous=current;
+  if(previous!==tab.id){
+    const old=nodes.get(previous);
+    if(old)markSelected(old,false);
+    current=tab.id;
+    markSelected(el,true);
+    revealActive();
+  }
+  syncAddress(tab,previous,false);
+};
 window._tbRender=function(state,focus){
   const previous=current;
   const active=state.tabs.find(tab=>tab.id===state.current);
   if(!active)return;
   current=active.id;
-  const orderChanged=state.tabs.length!==list.children.length ||
-    state.tabs.some((tab,i)=>list.children[i]!==nodes.get(tab.id));
   const ids=new Set(state.tabs.map(tab=>tab.id));
   for(const [id,el] of nodes){
     if(!ids.has(id)){el.remove();nodes.delete(id);}
@@ -115,29 +157,11 @@ window._tbRender=function(state,focus){
     let el=nodes.get(tab.id);
     if(!el){el=makeTab(tab.id);nodes.set(tab.id,el);}
     if(list.children[i]!==el)list.insertBefore(el,list.children[i]||null);
-    el.classList.toggle('active',tab.id===current);
-    el.setAttribute('aria-selected',tab.id===current);
-    el.tabIndex=tab.id===current?0:-1;
-    const label=el.querySelector('span');
-    if(el.dataset.url===tab.url && label.textContent===tab.title)return;
-    el.dataset.url=tab.url;
-    if(label.textContent!==tab.title)label.textContent=tab.title;
-    label.title=tab.title;
-    const internal=tab.url.startsWith('ghost://');
-    if(el.dataset.internal!==String(internal)){
-      el.dataset.internal=internal;
-      el.querySelector('path').setAttribute('d',internal?'M4 20V10a8 8 0 1 1 16 0v10l-4-3-4 3-4-3z M9 10v2m6-2v2':'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-8 10 0 20 8-10 0-20');
-    }
+    markSelected(el,tab.id===current);
+    updateLabel(el,tab);
   });
-  if(previous!==current||focus)editing=false;
-  if(previous!==current&&!focus)addr.blur();
-  if(currentURL!==active.url || previous!==current || focus){
-    currentURL=active.url;
-    if(!editing)displayURL();
-    _bmUpdate();
-  }
-  if(previous!==current||focus||orderChanged)revealActive();
-  if(focus)focusAddress();
+  syncAddress(active,previous,focus);
+  if(previous!==current||focus)revealActive();
 };
 addr.addEventListener('input',()=>{editing=true;});
 addr.addEventListener('focus',()=>addr.select());

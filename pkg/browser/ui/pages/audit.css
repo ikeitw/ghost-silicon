@@ -1,0 +1,14 @@
+.subtitle{font-size:13px;color:rgba(255,255,255,.45);margin-top:-14px;margin-bottom:20px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;padding:6px 8px;color:rgba(255,255,255,.4);font-weight:500;border-bottom:1px solid rgba(255,255,255,.1)}
+td{padding:5px 8px;vertical-align:top;border-bottom:1px solid rgba(255,255,255,.05)}
+td:last-child{font-family:monospace;font-size:11px;word-break:break-all;color:rgba(255,255,255,.65)}
+.tag{display:inline-block;padding:1px 7px;border-radius:4px;font-size:10px;font-weight:600}
+.t-navigate{background:rgba(80,140,255,.2);color:#80AAFF}
+.t-profile-switch{background:rgba(255,160,80,.2);color:#FFA050}
+.t-settings-save{background:rgba(80,200,120,.2);color:#80C880}
+.t-rotation{background:rgba(160,80,255,.2);color:#C080FF}
+.t-blocked{background:rgba(255,80,80,.2);color:#FF8080}
+.t-blocklist{background:rgba(80,200,200,.2);color:#80DDDD}
+.t-start{background:rgba(200,200,80,.2);color:#D0D050}
+.t-default{background:rgba(255,255,255,.1);color:rgba(255,255,255,.6)}

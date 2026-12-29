@@ -1,7 +1,6 @@
 package browser
 
 import (
-	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,12 +10,6 @@ import (
 
 	"github.com/lxn/win"
 )
-
-//go:embed ui/toolbar.html
-var toolbarHTML string
-
-//go:embed ui/newtab.html
-var newTabHTML string
 
 // WebView2 pumps a nested message loop while creating a controller. Return
 // from its event handler before opening a page, then drain commands in order.

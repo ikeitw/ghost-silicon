@@ -34,8 +34,7 @@ func tabURL(raw string) string {
 			return u.String()
 		}
 	case "ghost":
-		switch u.Host {
-		case "newtab", "privacy", "bookmarks", "history", "downloads", "profiles", "settings", "network", "audit":
+		if internalPage(u.Host) {
 			return "ghost://" + u.Host
 		}
 	}

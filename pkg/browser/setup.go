@@ -3,7 +3,6 @@
 package browser
 
 import (
-	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -233,6 +232,3 @@ func setupPageHTML(existing []*BrowserProfile) string {
 	page = strings.ReplaceAll(page, "{{PROFILES_JSON}}", string(profilesJSON))
 	return page
 }
-
-//go:embed ui/setup.html
-var setupPageTemplate string

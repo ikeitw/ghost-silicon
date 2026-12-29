@@ -1,0 +1,15 @@
+.toolbar{display:flex;gap:10px;margin-bottom:16px;align-items:center}
+#q{flex:1;padding:10px 16px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(255,255,255,.08);color:#fff;font-size:14px;outline:none}
+#q:focus{border-color:rgba(130,150,255,.7)}
+.btn{padding:8px 16px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:rgba(255,255,255,.08);color:#ccc;font-size:13px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:rgba(255,255,255,.15);color:#fff}
+.date-grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:rgba(255,255,255,.4);margin:16px 0 6px}
+.he{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px}
+.he:hover{background:rgba(255,255,255,.07)}
+.he-time{font-size:11px;color:rgba(255,255,255,.3);flex-shrink:0;width:50px;text-align:right}
+.he-info{flex:1;min-width:0;cursor:pointer}
+.he-title{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.he-url{font-size:11px;color:rgba(255,255,255,.4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.he-del{background:transparent;border:none;color:rgba(255,255,255,.25);font-size:11px;cursor:pointer;padding:4px 6px;border-radius:4px;flex-shrink:0;line-height:1}
+.he-del:hover{background:rgba(220,30,30,.35);color:#fff}
+.empty{text-align:center;opacity:.4;padding:40px;font-size:14px}

@@ -1,0 +1,56 @@
+<h1>Settings</h1>
+<p class="prof-name" id="prof-name"></p>
+<div class="section"><h2>Identity</h2>
+<div class="field"><label>User Agent</label><input id="f-ua" type="text"/></div>
+<div class="field"><label>Platform</label><input id="f-plat" type="text"/></div>
+<div class="field"><label>Language</label><input id="f-lang" type="text"/></div>
+</div>
+<div class="section"><h2>Hardware</h2>
+<div class="field"><label>CPU Cores</label><input id="f-cpu" type="number" min="1" max="64"/></div>
+<div class="field"><label>Device Memory</label>
+<select id="f-ram"><option>0.25</option><option>0.5</option><option>1</option><option>2</option><option>4</option><option>8</option></select></div>
+</div>
+<div class="section"><h2>Network</h2>
+<div class="field"><label>Timezone</label><input id="f-tz" type="text"/></div>
+</div>
+<div class="section"><h2>Noise Seeds (read-only)</h2>
+<div class="field"><label>Canvas</label><span class="seed-val" id="s-canvas"></span></div>
+<div class="field"><label>Audio</label><span class="seed-val" id="s-audio"></span></div>
+<div class="field"><label>WebGL</label><span class="seed-val" id="s-webgl"></span></div>
+</div>
+<div class="save-row"><button class="save-btn" id="save-btn">Save Settings</button></div>
+<div id="toast">Settings saved!</div>
+<script>
+var _p={};
+function hex16(n){return '0x'+(n>>>0).toString(16).padStart(8,'0');}
+function load(){
+  __ghostGetProfile().then(function(j){
+    _p=JSON.parse(j);
+    document.getElementById('prof-name').textContent='Profile: '+(_p.profileName||'');
+    document.getElementById('f-ua').value=_p.userAgent||'';
+    document.getElementById('f-plat').value=_p.platform||'';
+    document.getElementById('f-lang').value=_p.language||'';
+    document.getElementById('f-cpu').value=_p.hardwareConcurrency||4;
+    document.getElementById('f-ram').value=String(_p.deviceMemory||4);
+    document.getElementById('f-tz').value=_p.timezone||'';
+    document.getElementById('s-canvas').textContent=hex16(_p.canvasSeed||0);
+    document.getElementById('s-audio').textContent=hex16(_p.audioSeed||0);
+    document.getElementById('s-webgl').textContent=hex16(_p.webglSeed||0);
+  });
+}
+document.getElementById('save-btn').onclick=function(){
+  var updated=Object.assign({},_p,{
+    userAgent:document.getElementById('f-ua').value,
+    platform:document.getElementById('f-plat').value,
+    language:document.getElementById('f-lang').value,
+    hardwareConcurrency:parseInt(document.getElementById('f-cpu').value)||4,
+    deviceMemory:parseFloat(document.getElementById('f-ram').value)||4,
+    timezone:document.getElementById('f-tz').value,
+  });
+  __ghostSaveProfile(JSON.stringify(updated)).then(function(){
+    var t=document.getElementById('toast');t.style.display='block';
+    setTimeout(function(){t.style.display='none';},2500);
+  });
+};
+load();
+</script>

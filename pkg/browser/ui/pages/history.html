@@ -1,0 +1,41 @@
+<h1>History</h1>
+<div class="toolbar">
+<input id="q" placeholder="Search history&#8230;" autocomplete="off"/>
+<button class="btn" id="clr">Clear All</button>
+</div>
+<div id="list"></div>
+<script>
+var _all=[];
+function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+function fmt(t){var d=new Date(t);return d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});}
+function fmtDate(t){return new Date(t).toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'});}
+function render(){
+  var q=document.getElementById('q').value.toLowerCase();
+  var items=q?_all.filter(function(e){return(e.title||'').toLowerCase().includes(q)||(e.url||'').toLowerCase().includes(q);}):_all;
+  var l=document.getElementById('list');
+  if(!items.length){l.innerHTML='<div class="empty">'+(q?'No results.':'No history yet.')+'</div>';return;}
+  l.innerHTML='';var lastDay='';
+  items.forEach(function(e){
+    var day=new Date(e.visited_at).toDateString();
+    if(day!==lastDay){lastDay=day;var g=document.createElement('div');g.className='date-grp';g.textContent=fmtDate(e.visited_at);l.appendChild(g);}
+    var d=document.createElement('div');d.className='he';
+    var info=document.createElement('div');info.className='he-info';
+    info.innerHTML='<div class="he-title">'+esc(e.title||e.url)+'</div><div class="he-url">'+esc(e.url)+'</div>';
+    var del=document.createElement('button');del.className='he-del';del.textContent='✕';del.title='Remove';
+    d.innerHTML='<span class="he-time">'+esc(fmt(e.visited_at))+'</span>';
+    d.appendChild(info);d.appendChild(del);
+    (function(entry,row,btn){
+      info.onclick=function(){location.href=entry.url;};
+      btn.onclick=function(ev){ev.stopPropagation();row.remove();try{__ghostDeleteHistoryEntry(entry.url);}catch(_){}};
+    })(e,d,del);
+    l.appendChild(d);
+  });
+}
+document.getElementById('q').addEventListener('input',render);
+document.getElementById('clr').onclick=function(){
+  if(!confirm('Clear all history?'))return;
+  __ghostClearHistory().then(refresh);
+};
+function refresh(){__ghostGetHistory().then(function(j){try{_all=JSON.parse(j)||[];}catch(_){_all=[];}render();});}
+refresh();
+</script>

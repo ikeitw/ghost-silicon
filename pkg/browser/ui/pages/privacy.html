@@ -1,0 +1,30 @@
+<h1>Privacy Dashboard</h1>
+<p class="subtitle" id="pname">Loading&#8230;</p>
+<div class="card"><h2>Blocked Trackers</h2>
+<div class="big-n" id="bcount">0</div>
+<div class="big-lbl">requests blocked this session</div></div>
+<div class="card"><h2>Spoofed Identity</h2><table id="id-tbl"></table></div>
+<div class="card"><h2>Hardware Fingerprint</h2><table id="hw-tbl"></table></div>
+<div class="card"><h2>Noise Seeds</h2><table id="ns-tbl"></table></div>
+<script>
+function row(k,v){return '<tr><td>'+k+'</td><td>'+v+'</td></tr>';}
+function hex16(n){return '0x'+(n>>>0).toString(16).padStart(8,'0');}
+function refresh(){
+  __ghostGetPrivacyData().then(function(j){
+    var d=JSON.parse(j);
+    document.getElementById('pname').textContent='Profile: '+d.profileName;
+    document.getElementById('bcount').textContent=d.blockedCount||0;
+    document.getElementById('id-tbl').innerHTML=
+      row('User Agent',d.userAgent)+row('Platform',d.platform)+
+      row('Language',d.language)+row('Timezone',d.timezone);
+    document.getElementById('hw-tbl').innerHTML=
+      row('CPU Cores',d.hardwareConcurrency)+row('Device Memory',d.deviceMemory+' GB')+
+      row('GPU Vendor',d.gpuVendor)+row('GPU Renderer',d.gpuRenderer);
+    document.getElementById('ns-tbl').innerHTML=
+      row('Canvas Seed',hex16(d.canvasSeed))+
+      row('Audio Seed',hex16(d.audioSeed))+
+      row('WebGL Seed',hex16(d.webglSeed));
+  });
+}
+refresh();setInterval(refresh,2000);
+</script>

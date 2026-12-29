@@ -1,0 +1,9 @@
+.subtitle{font-size:13px;color:rgba(255,255,255,.45);margin-top:-14px;margin-bottom:24px}
+.card{background:rgba(255,255,255,.05);border-radius:10px;padding:16px 20px;margin-bottom:16px}
+.card h2{font-size:13px;font-weight:600;color:#A080FF;text-transform:uppercase;letter-spacing:.05em;margin-bottom:12px}
+table{width:100%;border-collapse:collapse}
+td{padding:5px 0;font-size:13px;vertical-align:top}
+td:first-child{color:rgba(255,255,255,.5);width:180px;flex-shrink:0}
+td:last-child{font-family:monospace;font-size:12px;word-break:break-all;color:#E8E8F4}
+.big-n{font-size:2.5rem;font-weight:700;color:#A080FF;margin:4px 0}
+.big-lbl{font-size:12px;color:rgba(255,255,255,.4)}

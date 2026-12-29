@@ -1,0 +1,26 @@
+<h1>Bookmarks</h1>
+<div class="toolbar"><input id="q" placeholder="Search bookmarks&#8230;" autocomplete="off"/></div>
+<div id="list"></div>
+<script>
+var _all=[];
+function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+function render(){
+  var q=document.getElementById('q').value.toLowerCase();
+  var items=q?_all.filter(function(b){return(b.title||'').toLowerCase().includes(q)||(b.url||'').toLowerCase().includes(q);}):_all;
+  var l=document.getElementById('list');
+  if(!items.length){l.innerHTML='<div class="empty">'+(q?'No results.':'No bookmarks yet.')+'</div>';return;}
+  l.innerHTML='';
+  items.forEach(function(b){
+    var d=document.createElement('div');d.className='bm';
+    var info=document.createElement('div');info.className='bm-info';
+    info.innerHTML='<div class="bm-title">'+esc(b.title||b.url)+'</div><div class="bm-url">'+esc(b.url)+'</div>';
+    info.onclick=function(){location.href=b.url;};
+    var del=document.createElement('button');del.className='bm-del';del.textContent='✕';del.title='Remove';
+    del.onclick=function(){__ghostRemoveBookmark(b.url).then(refresh);};
+    d.appendChild(info);d.appendChild(del);l.appendChild(d);
+  });
+}
+function refresh(){__ghostGetBookmarks().then(function(j){try{_all=JSON.parse(j)||[];}catch(_){_all=[];}render();});}
+document.getElementById('q').addEventListener('input',render);
+refresh();
+</script>

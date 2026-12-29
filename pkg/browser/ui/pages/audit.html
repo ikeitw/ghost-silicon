@@ -1,0 +1,24 @@
+<h1>Audit Log</h1>
+<p class="subtitle">Browser events this session</p>
+<table>
+  <thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead>
+  <tbody id="tbody"></tbody>
+</table>
+<script>
+var colorMap={navigate:'t-navigate','profile-switch':'t-profile-switch','settings-save':'t-settings-save',
+  rotation:'t-rotation',blocked:'t-blocked',blocklist:'t-blocklist',start:'t-start'};
+function fmt(ts){var d=new Date(ts);return d.toLocaleTimeString();}
+function refresh(){
+  __ghostGetAuditLog().then(function(j){
+    var rows=JSON.parse(j);
+    var tb=document.getElementById('tbody');
+    tb.innerHTML=rows.map(function(r){
+      var cls=colorMap[r.type]||'t-default';
+      return '<tr><td>'+fmt(r.ts)+'</td>'+
+        '<td><span class="tag '+cls+'">'+r.type+'</span></td>'+
+        '<td>'+r.detail+'</td></tr>';
+    }).join('');
+  });
+}
+refresh();setInterval(refresh,2000);
+</script>

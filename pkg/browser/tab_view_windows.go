@@ -56,7 +56,6 @@ func (p *WebViewPanel) newPage() (*browserView, error) {
 	}
 	c := edge.NewChromium()
 	c.DataPath = p.userDataDir
-	c.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateAllow)
 	if !c.Embed(uintptr(hwnd)) || c.GetController() == nil {
 		win.DestroyWindow(hwnd)
 		return nil, fmt.Errorf("cannot embed WebView2 in tab")

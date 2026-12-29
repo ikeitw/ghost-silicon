@@ -77,10 +77,10 @@ func (p *WebViewPanel) bindProfile(wv *browserView) {
 		b, _ := json.Marshal(d)
 		return string(b)
 	})
-	wv.Bind("__ghostSaveProfile", func(jsonStr string) {
+	wv.Bind("__ghostSaveProfile", func(jsonStr string) bool {
 		var cfg profileDataFull
 		if err := json.Unmarshal([]byte(jsonStr), &cfg); err != nil {
-			return
+			return false
 		}
 		prof := *p.br.Profile()
 		prof.Browser.UserAgent = cfg.UserAgent
@@ -100,6 +100,7 @@ func (p *WebViewPanel) bindProfile(wv *browserView) {
 		if err := p.injectPolyfill(); err != nil {
 			p.log.Warn("polyfill re-injection after settings save failed", "error", err.Error())
 		}
+		return true
 	})
 	wv.Bind("__ghostListProfiles", func() string {
 		activeID := p.br.Profile().ID
@@ -127,14 +128,14 @@ func (p *WebViewPanel) bindProfile(wv *browserView) {
 		b, _ := json.Marshal(items)
 		return string(b)
 	})
-	wv.Bind("__ghostSwitchProfile", func(id string) {
+	wv.Bind("__ghostSwitchProfile", func(id string) bool {
 		if p.identityStore == nil {
-			return
+			return false
 		}
 		newProf, err := p.identityStore.Load(id)
 		if err != nil {
 			p.log.Warn("switch profile: load failed", "id", id, "error", err.Error())
-			return
+			return false
 		}
 		p.br.UpdateProfile(newProf)
 		if p.rotState != nil {
@@ -147,6 +148,7 @@ func (p *WebViewPanel) bindProfile(wv *browserView) {
 		}
 		p.auditLog.record("profile-switch", "switched to "+newProf.Name)
 		p.log.Info("profile switched", "id", id, "name", newProf.Name)
+		return true
 	})
 }
 

@@ -46,30 +46,18 @@ func (p *WebViewPanel) bindPageActions(wv *browserView) {
 }
 
 func (p *WebViewPanel) bindLibrary(wv *browserView) {
-	wv.Bind("__ghostAddBookmark", func(url, title string) {
-		_, _ = p.bookmarks.Add(url, title)
-		p.mainWindow.Synchronize(func() {
-			p.wv.Eval("if(typeof _bmBarUpdate==='function')_bmBarUpdate();")
-		})
-	})
-	wv.Bind("__ghostRemoveBookmark", func(url string) {
-		_ = p.bookmarks.RemoveByURL(url)
-		p.mainWindow.Synchronize(func() {
-			p.wv.Eval("if(typeof _bmBarUpdate==='function')_bmBarUpdate();")
-		})
-	})
+	wv.Bind("__ghostRemoveBookmark", func(url string) bool { return p.bookmarks.RemoveByURL(url) == nil })
 	wv.Bind("__ghostGetBookmarks", func() string {
 		data, _ := json.Marshal(p.bookmarks.All())
 		return string(data)
 	})
-	wv.Bind("__ghostIsBookmarked", func(url string) bool { return p.bookmarks.Has(url) })
 	wv.Bind("__ghostRecordHistory", func(url, title string) { p.browsingHist.Record(url, title) })
 	wv.Bind("__ghostGetHistory", func() string {
 		data, _ := json.Marshal(p.browsingHist.All())
 		return string(data)
 	})
-	wv.Bind("__ghostDeleteHistoryEntry", func(url string) { p.browsingHist.DeleteByURL(url) })
-	wv.Bind("__ghostClearHistory", func() { p.browsingHist.Clear() })
+	wv.Bind("__ghostDeleteHistoryEntry", func(url string) bool { p.browsingHist.DeleteByURL(url); return true })
+	wv.Bind("__ghostClearHistory", func() bool { p.browsingHist.Clear(); return true })
 	wv.Bind("__ghostGetDownloads", func() string {
 		data, _ := json.Marshal(p.dlMgr.All())
 		return string(data)
@@ -86,21 +74,13 @@ func (p *WebViewPanel) bindLibrary(wv *browserView) {
 }
 
 func (p *WebViewPanel) bindDiagnostics(wv *browserView) {
-	wv.Bind("__ghostGetBlockedCount", func() int64 { return p.blocker.BlockedCount() })
 	wv.Bind("__ghostGetNetworkLog", func() string {
 		b, _ := json.Marshal(p.netLog.snapshot())
 		return string(b)
 	})
-	wv.Bind("__ghostClearNetworkLog", func() { p.netLog.clear() })
+	wv.Bind("__ghostClearNetworkLog", func() bool { p.netLog.clear(); return true })
 	wv.Bind("__ghostGetAuditLog", func() string {
 		b, _ := json.Marshal(p.auditLog.snapshot())
 		return string(b)
-	})
-	wv.Bind("__ghostFetchBlocklist", func(url string) string {
-		if err := p.blocker.FetchAndReload(url); err != nil {
-			return err.Error()
-		}
-		p.auditLog.record("blocklist", "reloaded from "+url)
-		return ""
 	})
 }

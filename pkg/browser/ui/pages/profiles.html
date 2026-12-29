@@ -11,7 +11,7 @@ function refresh(){
       d.innerHTML='<div class="pcard-name">'+p.name+'</div>'+
         '<span class="pcard-badge">'+p.os+' / '+p.browser+'</span>'+
         (p.active?'<div class="active-tag">Active</div>':'');
-      if(!p.active)d.onclick=function(){__ghostSwitchProfile(p.id).then(function(){location.reload();});};
+      if(!p.active)d.onclick=function(){__ghostSwitchProfile(p.id).then(function(ok){if(ok)refresh();});};
       g.appendChild(d);
     });
   });

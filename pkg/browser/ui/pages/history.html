@@ -24,10 +24,8 @@ function render(){
     var del=document.createElement('button');del.className='he-del';del.textContent='✕';del.title='Remove';
     d.innerHTML='<span class="he-time">'+esc(fmt(e.visited_at))+'</span>';
     d.appendChild(info);d.appendChild(del);
-    (function(entry,row,btn){
-      info.onclick=function(){location.href=entry.url;};
-      btn.onclick=function(ev){ev.stopPropagation();row.remove();try{__ghostDeleteHistoryEntry(entry.url);}catch(_){}};
-    })(e,d,del);
+    info.onclick=function(){location.href=e.url;};
+    del.onclick=function(){__ghostDeleteHistoryEntry(e.url).then(refresh);};
     l.appendChild(d);
   });
 }

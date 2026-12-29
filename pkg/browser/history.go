@@ -69,6 +69,7 @@ func (s *BrowsingHistoryStore) DeleteByURL(url string) {
 			keep = append(keep, e)
 		}
 	}
+	clear(s.entries[len(keep):])
 	s.entries = keep
 	_ = s.flushLocked()
 }

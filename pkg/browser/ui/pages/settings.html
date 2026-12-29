@@ -47,8 +47,8 @@ document.getElementById('save-btn').onclick=function(){
     deviceMemory:parseFloat(document.getElementById('f-ram').value)||4,
     timezone:document.getElementById('f-tz').value,
   });
-  __ghostSaveProfile(JSON.stringify(updated)).then(function(){
-    var t=document.getElementById('toast');t.style.display='block';
+  __ghostSaveProfile(JSON.stringify(updated)).then(function(ok){
+    var t=document.getElementById('toast');t.textContent=ok?'Settings applied to this session':'Could not apply settings';t.style.display='block';
     setTimeout(function(){t.style.display='none';},2500);
   });
 };

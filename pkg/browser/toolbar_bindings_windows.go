@@ -1,7 +1,6 @@
 package browser
 
 import (
-	"encoding/json"
 	"unsafe"
 
 	"github.com/lxn/win"
@@ -53,18 +52,11 @@ func (p *WebViewPanel) bindToolbar() {
 	p.toolbarWv.Bind("__tbRemoveBookmark", func(url string) {
 		_ = p.bookmarks.RemoveByURL(url)
 	})
-	p.toolbarWv.Bind("__tbGetBookmarks", func() string {
-		data, _ := json.Marshal(p.bookmarks.All())
-		return string(data)
-	})
 	p.toolbarWv.Bind("__tbIsBookmarked", func(url string) bool {
 		return p.bookmarks.Has(url)
 	})
 	p.toolbarWv.Bind("__tbGetBlockedCount", func() int64 {
 		return p.blocker.BlockedCount()
-	})
-	p.toolbarWv.Bind("__tbOpenDevTools", func() {
-		p.mainWindow.Synchronize(func() { p.EmbedDevToolsToggle() })
 	})
 	p.toolbarWv.Bind("__tbToggleDownloads", func() {
 		p.mainWindow.Synchronize(func() {
@@ -74,8 +66,5 @@ func (p *WebViewPanel) bindToolbar() {
 	p.toolbarWv.Bind("__tbOnLoad", func() { p.renderTabs(false) })
 	p.toolbarWv.Bind("__tbCommand", func(action string, id int, value string) {
 		p.queueCommand(action, id, value)
-	})
-	p.toolbarWv.Bind("__tbDebug", func(msg string) {
-		p.log.Info("TB-DEBUG: " + msg)
 	})
 }

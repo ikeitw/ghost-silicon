@@ -3,6 +3,7 @@ package browser
 import (
 	"encoding/json"
 	"strings"
+	"unsafe"
 
 	"github.com/jchv/go-webview2/pkg/edge"
 )
@@ -37,6 +38,9 @@ func (p *WebViewPanel) watchRequests(wv *browserView) {
 			req *edge.ICoreWebView2WebResourceRequest,
 			args *edge.ICoreWebView2WebResourceRequestedEventArgs,
 		) {
+			// edge.Chromium obtains the request with GetRequest and passes
+			// its reference through without releasing it after this callback.
+			defer releaseCOM(unsafe.Pointer(req))
 			uri, err := req.GetUri()
 			if err != nil {
 				return
@@ -49,6 +53,7 @@ func (p *WebViewPanel) watchRequests(wv *browserView) {
 				if env := c.Environment(); env != nil {
 					if resp, e2 := env.CreateWebResourceResponse(nil, 200, "OK", ""); e2 == nil {
 						_ = args.PutResponse(resp)
+						releaseCOM(unsafe.Pointer(resp))
 					}
 				}
 			}

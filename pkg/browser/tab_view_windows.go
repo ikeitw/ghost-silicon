@@ -36,6 +36,7 @@ func wrapView(host webview2.WebView, c *edge.Chromium, child win.HWND) *browserV
 		// Browser zoom must never scale or clip the controls above the page.
 		if settings, err := c.GetSettings(); err == nil && settings != nil {
 			_ = settings.PutIsZoomControlEnabled(false)
+			releaseCOM(unsafe.Pointer(settings))
 		}
 	}
 	c.Init(bindingsScript)
@@ -65,6 +66,7 @@ func (p *WebViewPanel) newPage() (*browserView, error) {
 	if settings, err := c.GetSettings(); err == nil && settings != nil {
 		_ = settings.PutAreDefaultContextMenusEnabled(false)
 		_ = settings.PutAreDevToolsEnabled(false)
+		releaseCOM(unsafe.Pointer(settings))
 	}
 	p.setupContentView(v)
 	return v, nil
@@ -164,4 +166,11 @@ func (v *browserView) Destroy() {
 		}
 	}
 	win.DestroyWindow(v.child)
+}
+
+// All WebView2 interfaces begin with IUnknown. Call on the owning UI thread.
+func releaseCOM(ptr unsafe.Pointer) {
+	if ptr != nil {
+		syscall.SyscallN((*win.IUnknown)(ptr).LpVtbl.Release, uintptr(ptr))
+	}
 }

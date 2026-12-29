@@ -1,121 +1,37 @@
-# Bridge Model
+# Session bridge
 
-## Role in Embedded Mode
+[Bridge.Register](../pkg/bridge/bridge.go) defines the public method set for the desktop and headless pipe server. The toolbar and embedded pages communicate through [WebView2 bindings](../pkg/browser/tab_view_windows.go) separately.
 
-In the default embedded-WebView2 mode the bridge is not on the hot path.
-Profile values are injected directly into the page via
-`AddScriptToExecuteOnDocumentCreated` — the page never makes a round-trip
-over the named pipe to get `navigator.userAgent`.
+## Connection and framing
 
-The bridge is still started and the named pipe is open, but its primary
-purpose is to serve **external renderer adapters** (see `renderer-adapter.md`)
-when `engine.executable` is set in config.
+The [listener](../internal/ipc/namedpipe/listener.go) delegates to the [Windows pipe server](../internal/platform/windows/namedpipe/server.go). The server builds a [security descriptor](../internal/platform/windows/namedpipe/security.go) for the current Windows user. The command registers handlers directly, without a separate per-method authorization step.
 
-## Concept
+Each [frame](../internal/ipc/protocol/frame.go) starts with a four-byte big-endian payload length. The payload is a JSON-RPC 2.0 message of at most 4 MiB. For example, the following request and possible response show only the JSON payloads.
 
-The external renderer process never reads host hardware values directly.
-Every value it sees flows through the bridge:
-
-```
-JavaScript API call (e.g. navigator.hardwareConcurrency)
-        ↓
-Renderer abstraction layer (injected script)
-        ↓
-Named Pipe → JSON-RPC request ("hardware.getCPUCores")
-        ↓
-Bridge handler (pkg/bridge/bridge.go)
-        ↓
-Active Profile lookup
-        ↓
-JSON-RPC response → { "cores": 8 }
-        ↓
-JavaScript receives controlled value
+```json
+{"jsonrpc":"2.0","id":1,"method":"hardware.getCPUCores"}
 ```
 
-## RPC Methods
-
-All methods use JSON-RPC 2.0 over a length-prefixed named pipe connection.
-
-### Hardware
-
-| Method | Returns |
-|---|---|
-| `hardware.getCPUCores` | `{ "cores": 8 }` |
-| `hardware.getRAM` | `{ "device_memory_gb": 4 }` |
-| `hardware.getGPU` | `{ "vendor": "...", "renderer": "..." }` |
-
-### Navigator
-
-| Method | Returns |
-|---|---|
-| `navigator.getProfile` | Full navigator object |
-
-### Screen
-
-| Method | Returns |
-|---|---|
-| `screen.getProfile` | Full screen geometry object |
-
-### Noise Seeds
-
-| Method | Returns |
-|---|---|
-| `noise.getCanvasSeed` | `{ "seed": 7493852614927364 }` |
-| `noise.getAudioSeed` | `{ "seed": 3829473615728394 }` |
-| `noise.getWebGLSeed` | `{ "seed": 5847362917483920 }` |
-| `noise.getFontSeed` | `{ "seed": 1928374650183746 }` |
-
-### Storage and Permissions
-
-| Method | Returns |
-|---|---|
-| `storage.getPolicy` | Storage API enablement flags |
-| `storage.getPaths` | Per-session directory paths |
-| `permissions.getState` | `{ "state": "deny" }` |
-
-### Session and Network
-
-| Method | Returns |
-|---|---|
-| `session.getInfo` | `{ "session_id": "...", "profile_id": "..." }` |
-| `network.getProfile` | `{ "timezone": "...", ... }` |
-
-### Renderer Events (renderer → supervisor)
-
-| Method | Payload |
-|---|---|
-| `renderer.event` | `RendererEvent` struct |
-
-## Wire Format
-
-4-byte big-endian length prefix followed by a JSON-RPC 2.0 payload:
-
-```
-┌──────────────────────────┬───────────────────────────────────┐
-│  4 bytes (uint32 BE)     │  N bytes (JSON-RPC 2.0 object)    │
-│  payload length          │  { "jsonrpc": "2.0", ... }        │
-└──────────────────────────┴───────────────────────────────────┘
+```json
+{"jsonrpc":"2.0","id":1,"result":{"cores":8}}
 ```
 
-Maximum frame size: 4 MB (enforced on both sides).
+The [server](../internal/ipc/jsonrpc/server.go) processes requests in order on each connection. A string or integer ID pairs a response with its request. Omitting the ID sends a notification with no reply. An unknown method with an ID returns error `-32601`.
 
-## Profile Hot-Swap
+## Registered methods
 
-`Bridge.UpdateProfile` swaps the profile pointer atomically. All subsequent
-RPC calls use the new profile immediately without restarting or reconnecting.
+| Handler | Methods |
+| --- | --- |
+| [Device](../pkg/bridge/device_handlers.go) | `hardware.getCPUCores`, `hardware.getRAM`, `hardware.getGPU`, `navigator.getProfile`, `screen.getProfile` |
+| [Seeds](../pkg/bridge/device_handlers.go) | `noise.getCanvasSeed`, `noise.getAudioSeed`, `noise.getWebGLSeed`, `noise.getFontSeed` |
+| [Policy](../pkg/bridge/policy_handlers.go) | `storage.getPolicy`, `permissions.getState` |
+| [Session](../pkg/bridge/session_handlers.go) | `session.getInfo`, `network.getProfile`, `renderer.event` |
 
-## Permission Enforcement
+Only two methods take [parameters](../internal/ipc/messages/).
 
-`internal/ipc/permissions` enforces method-level access control. A renderer
-connection may only call methods in the `DefaultPolicy()` allowlist.
-Supervisor-internal methods are only accessible via the local HTTP control API.
+- `permissions.getState` looks up `permission` in the active profile, records the decision and returns `deny` for unknown names. The lookup does not vary by origin.
+- `renderer.event` records a renderer report in logging and audit output and returns `{"ok":true}` for a request with an ID.
 
-## Extending the Bridge
+Profile changes replace an atomic pointer. A single lookup sees one snapshot, while successive calls can see different profile IDs within a session.
 
-Register additional methods before starting the pipe listener:
-
-```go
-srv.Register("app.ping", jsonrpc.NoParams(func(ctx context.Context) (any, error) {
-    return map[string]bool{"pong": true}, nil
-}))
-```
+The [in-process example](../examples/named-pipe-bridge/) skips framing. The [live bridge check](../README.md#check-the-ipc-bridge) uses the pipe.

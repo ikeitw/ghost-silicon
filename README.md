@@ -108,7 +108,8 @@ Press Ctrl+C in the supervisor terminal to stop it. Use different
 
 The race detector requires a C compiler compatible with Go on Windows.
 Lint runs `go vet` and uses Staticcheck when available. Packaging creates a
-ZIP under `dist\` with the executable, configuration, profiles and README.
+ZIP under `dist\` with the executable, configuration, profiles, documentation
+and README. Links to Go source in the walkthrough point into the repository.
 
 With GNU Make and a POSIX shell, `make build-windows` cross-compiles the
 Windows executable. `make tools` builds the five Windows developer tools.

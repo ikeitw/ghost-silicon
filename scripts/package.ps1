@@ -25,6 +25,7 @@ Compress-Archive -Force -Path @(
     (Join-Path $buildDir "ghost-silicon.exe"),
     "configs\",
     "profiles\",
+    "docs\",
     "README.md"
 ) -DestinationPath $ZipPath
 

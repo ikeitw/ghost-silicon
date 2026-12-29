@@ -12,10 +12,10 @@ import (
 	"github.com/lxn/win"
 )
 
-//go:embed toolbar.html
+//go:embed ui/toolbar.html
 var toolbarHTML string
 
-//go:embed newtab.html
+//go:embed ui/newtab.html
 var newTabHTML string
 
 // WebView2 pumps a nested message loop while creating a controller. Return

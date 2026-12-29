@@ -62,6 +62,16 @@ def test_overlay(page):
     page.set_content((UI / "newtab.html").read_text(encoding="utf-8"))
     script = (UI / "scripts" / "overlay.js").read_text(encoding="utf-8")
     page.add_script_tag(content=script.replace("GS_SEARCH_URL", "null"))
+    page.evaluate("""() => {
+        const policy = document.createElement('meta');
+        policy.httpEquiv = 'Content-Security-Policy';
+        policy.content = "require-trusted-types-for 'script'";
+        document.head.appendChild(policy);
+        _gsOpenFind();
+    }""")
+    assert page.locator("#_gs_fi").is_visible()
+    page.keyboard.press("Escape")
+    assert not page.locator("#_gs_fi").is_visible()
     assert page.locator("#_gs_dl_shelf").count() == 0
     page.evaluate("_gsDlToggle()")
     shelf = page.locator("#_gs_dl_shelf")

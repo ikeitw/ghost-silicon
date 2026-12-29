@@ -11,7 +11,6 @@ www.nasa.gov
 www.nationalgeographic.com
 www.esa.int
 www.noaa.gov
-www.usgs.gov
 www.loc.gov
 www.metmuseum.org
 www.britishmuseum.org
@@ -99,6 +98,7 @@ www.sony.com
 www.adobe.com
 www.oracle.com
 www.mathworks.com
+www.usgs.gov
 www.wolframalpha.com
 www.latex-project.org
 www.lua.org

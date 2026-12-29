@@ -1,4 +1,4 @@
-"""Opt-in live WebView2 test. Uses Python, psutil and Playwright on Windows."""
+"""Opt-in live WebView2 test. Uses Python, psutil, websocket-client and Playwright on Windows."""
 import argparse
 import json
 import os
@@ -7,10 +7,10 @@ import subprocess
 import tempfile
 import time
 import uuid
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 import websocket
-from urllib.parse import urlsplit
 
 import psutil
 from playwright.sync_api import sync_playwright
@@ -18,17 +18,23 @@ from playwright.sync_api import sync_playwright
 from stress import ROOT, connect, memory, timings
 
 
-# A detached form field never joins a site's forms. The JS object, time
-# origin and field value must survive both passes through the tab list.
+# The field is attached to an offscreen shadow tree, outside site forms.
+# No keystrokes or submissions are sent to the site.
 INSTALL = """key => {
     const field = document.createElement('input');
     field.value = key;
+    const host = document.createElement('div');
+    host.style.cssText='all:initial;position:fixed;left:-500px;top:0;pointer-events:none;opacity:0';
+    const root = host.attachShadow({mode:'closed'});
     const marker = document.createElement('div');
-    marker.style.cssText='all:initial;position:fixed;left:-500px;top:0;display:block;width:100px;height:100px;overflow:hidden;pointer-events:none;opacity:0';
+    marker.style.cssText='display:block;width:100px;height:100px;overflow:hidden';
     const spacer=document.createElement('div');
     spacer.style.cssText='all:initial;display:block;height:500px';
     marker.appendChild(spacer);
-    document.body.appendChild(marker);
+    field.tabIndex=-1;
+    spacer.appendChild(field);
+    root.appendChild(marker);
+    document.body.appendChild(host);
     marker.scrollTop=80;
     const state = {field, marker, origin:performance.timeOrigin, frame:0};
     window[key] = state;
@@ -156,6 +162,11 @@ def exercise(bar, port, pid, count, hosts):
         print("loaded", len(pages), flush=True)
         if len(pages) >= 25 and len(pages)%25 < 5:
             memory(pid, "loading")
+    # If the last attempted site failed, the close command may have selected
+    # a different neighbor. Always start the first sweep on the final tab.
+    last = next(reversed(pages))
+    bar.evaluate("id=>__tbCommand('select',id,'')", last)
+    bar.wait_for_function("id=>Number(document.querySelector('.active')?.dataset.id)===id", arg=last)
     print("sites", " ".join(host for host, _ in pages.values()), flush=True)
     time.sleep(8)
     memory(pid, "idle")
@@ -169,7 +180,7 @@ def exercise(bar, port, pid, count, hosts):
             toolbar.append(elapsed)
             try:
                 view.wait("([k,t])=>!window[k]||window[k].frame>=t", 2, [key, start])
-                state = view.evaluate("""k=>window[k] && [window[k].field.value,
+                state = view.evaluate("""k=>window[k] && [window[k].field.isConnected ? window[k].field.value : null,
                     performance.timeOrigin, scrollY,history.length,window[k].frame,window[k].hiddenY,window[k].visibleY,window[k].marker.scrollTop,document.hidden]""", key)
                 if not state or state[:2] != [key, origin] or state[-1]:
                     failures.append((host, "document or field", run))
@@ -188,7 +199,7 @@ def exercise(bar, port, pid, count, hosts):
             timings(run+" page", frames)
     memory(pid, "switched")
     print("site scroll (initial, hidden, visible, measured)", shifts, flush=True)
-    print("deviations", failures, flush=True)
+    print("state failures", failures, flush=True)
     bar.evaluate("ids=>{for(const id of ids)__tbCommand('close',id,'')}", list(pages)[:0:-1])
     bar.wait_for_function("document.querySelectorAll('.tab').length===1", timeout=90000)
     time.sleep(6)
@@ -221,7 +232,7 @@ def main():
                 bar.evaluate("() => {setTimeout(__tbClose,100)}")
                 proc.wait(timeout=20)
                 assert proc.returncode == 0 and not errors and not failures, (errors, failures)
-                print("PASS")
+                print("PASS: live documents, fields, history length and independent scroll markers")
             finally:
                 if proc.poll() is None:
                     proc.terminate()

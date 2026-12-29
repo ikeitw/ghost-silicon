@@ -36,8 +36,10 @@ The tab indicator moves toward the selected tab. Opening a tab or built-in
 page uses a brief entrance animation. The browser respects the system's
 reduced-motion preference. Switching pages never waits for an animation.
 
-After five seconds in the background, a tab requests WebView2's low memory
-target. Selecting it restores the normal target before the page appears.
+Background tabs normally request WebView2's low memory target after five
+seconds. With 24 or more live tabs, pages that have been open for at least
+five seconds request it after 1.5 seconds in the background. Selecting a
+tab restores the normal target before the page appears.
 This keeps the live document in memory. Savings vary with the page and
 runtime. Older runtimes without this option keep the normal target.
 

@@ -83,11 +83,11 @@ The browser also records browsing history separately from WebView2's per-tab bac
 | In the background | Same entry and view, plus an idle timer | Hidden document, form values and history |
 | Closed while other tabs remain | Entry and view removed | Controller closed |
 
-Go sizes and shows the incoming page before hiding the outgoing one. For a switch or title change, Go sends just the affected entry to the toolbar. Adding, removing or reordering tabs sends the full list. Animations run in the toolbar independently of the WebView2 controllers.
+Go sizes and shows the incoming page before hiding the outgoing one. For a switch or title change, Go sends just the affected entry to the toolbar. On selection, it queues that update before the native visibility and focus calls. The view reuses its previous bounds when its size and position are unchanged. Adding, removing or reordering tabs sends the full list. Animations run in the toolbar independently of the WebView2 controllers.
 
 The network, audit, privacy and downloads pages stop polling while hidden. The [shared layout](../pkg/browser/ui/pages/layout.html) refreshes them on return and skips rendering when their data is unchanged.
 
-After five seconds in the background, [memory management](../pkg/browser/tab_memory_windows.go) requests a lower memory target if the runtime supports it. A generation counter prevents an old timer from applying to a later period of inactivity. Selecting the page cancels the timer and restores the normal target before display. Memory savings depend on WebView2 and page content.
+[Memory management](../pkg/browser/tab_memory_windows.go) requests a lower memory target for hidden pages if the runtime supports it. The timer normally waits five seconds. With at least 24 live views, it waits 1.5 seconds for pages whose last recorded navigation was at least five seconds ago. Restored tabs without controllers do not count toward the threshold. A generation counter prevents an old timer from applying to a later period of inactivity. Selecting the page cancels the timer and restores the normal target before display. Memory savings depend on WebView2 and page content.
 
 [Docked DevTools](../pkg/browser/devtools_dock_windows.go) belongs to its page. Switching away hides the panel. Returning restores the same window if it was open. Closing the inspected tab releases its panel.
 

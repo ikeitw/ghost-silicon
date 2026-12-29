@@ -59,6 +59,16 @@ func (v *browserView) setLowMemory(low bool) {
 	}
 }
 
+// Large sessions otherwise retain a full five seconds of recently visited
+// pages at the normal memory target. Keep a short grace period for quick
+// reversals, without suspending scripts or discarding a controller.
+func memoryGrace(live int) time.Duration {
+	if live >= 24 {
+		return 1500 * time.Millisecond
+	}
+	return 5 * time.Second
+}
+
 // Give rapid switches a grace period. WebView2 can reclaim caches without
 // destroying the document, pausing media or rebuilding session history.
 func (p *WebViewPanel) backgroundPage(v *browserView) {
@@ -66,7 +76,7 @@ func (p *WebViewPanel) backgroundPage(v *browserView) {
 	win.ShowWindow(v.child, win.SW_HIDE)
 	v.generation++
 	generation := v.generation
-	v.idle = time.AfterFunc(5*time.Second, func() {
+	v.idle = time.AfterFunc(memoryGrace(len(p.pages)), func() {
 		p.mainWindow.Synchronize(func() {
 			if !p.shuttingDown && !v.closed && v != p.wv && v.generation == generation {
 				v.setLowMemory(true)

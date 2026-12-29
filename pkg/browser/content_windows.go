@@ -46,7 +46,7 @@ func (p *WebViewPanel) watchRequests(wv *browserView) {
 				return
 			}
 			host := extractHost(uri)
-			blocked := blocker.ShouldBlock(uri)
+			blocked := blocker.shouldBlock(host, uri)
 			nl.record(host, uri, blocked)
 			if blocked {
 				al.record("blocked", host)

@@ -99,7 +99,10 @@ func (b *Blocker) FetchAndReload(rawURL string) error {
 // It checks the hostname (and parent domains) against the host set, and the
 // full URL against URL-pattern rules.  Increments the blocked counter on a hit.
 func (b *Blocker) ShouldBlock(rawURL string) bool {
-	host := extractHost(rawURL)
+	return b.shouldBlock(extractHost(rawURL), rawURL)
+}
+
+func (b *Blocker) shouldBlock(host, rawURL string) bool {
 	if host == "" {
 		return false
 	}
@@ -110,16 +113,16 @@ func (b *Blocker) ShouldBlock(rawURL string) bool {
 	b.mu.RUnlock()
 
 	// Hostname check with parent-domain walk.
-	if _, ok := hosts[host]; ok {
-		atomic.AddInt64(&b.blocked, 1)
-		return true
-	}
-	parts := strings.Split(host, ".")
-	for i := 1; i < len(parts)-1; i++ {
-		if _, ok := hosts[strings.Join(parts[i:], ".")]; ok {
+	for {
+		if _, ok := hosts[host]; ok {
 			atomic.AddInt64(&b.blocked, 1)
 			return true
 		}
+		_, parent, found := strings.Cut(host, ".")
+		if !found || !strings.Contains(parent, ".") {
+			break
+		}
+		host = parent
 	}
 
 	// URL pattern check (substring match).
